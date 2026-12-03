@@ -157,6 +157,7 @@ final class UnitOfMeasureAliases {
 
             // ----------------------------------------------------------------- VOLUME ----
             Map.entry(UnitOfMeasure.MILLILITER, List.of("ML", "MILLILITER", "MILLILITRE", "MILS")),
+            Map.entry(UnitOfMeasure.CENTILITER, List.of("CL", "CENTILITER", "CENTILITRE")),
             Map.entry(
                     UnitOfMeasure.LITER,
                     List.of("L", "LT", "LTR", "LITER", "LITRE", "LTRS", "LITERS", "LITRES")),

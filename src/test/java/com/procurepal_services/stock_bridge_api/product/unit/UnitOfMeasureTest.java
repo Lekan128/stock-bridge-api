@@ -32,7 +32,7 @@ class UnitOfMeasureTest {
                         // WEIGHT
                         "MG", "G", "KG", "T",
                         // VOLUME
-                        "ML", "LITER",
+                        "ML", "CL", "LITER",
                         // LENGTH
                         "MM", "CM", "M");
     }
@@ -58,7 +58,7 @@ class UnitOfMeasureTest {
         // 19 + the four sealed-retail CONTAINERS of PACK_ENTRY_REDESIGN.md section 4.
         assertThat(countUnits).isEqualTo(23);
         assertThat(weightUnits).isEqualTo(4);
-        assertThat(volumeUnits).isEqualTo(2);
+        assertThat(volumeUnits).isEqualTo(3);
         assertThat(lengthUnits).isEqualTo(3);
     }
 
@@ -92,7 +92,7 @@ class UnitOfMeasureTest {
 
     /**
      * PIECE is the one COUNT-category constant reused as the generic BASE unit for uncounted
-     * discrete goods; the other 22 COUNT constants are all PACKAGING. All 9 WEIGHT/VOLUME/LENGTH
+     * discrete goods; the other 22 COUNT constants are all PACKAGING. All 10 WEIGHT/VOLUME/LENGTH
      * constants are BASE - a product is never "packaged as a kilogram".
      *
      * <p>BOTTLE/SACHET/TIN/TUBE are PACKAGING and that is load-bearing: PACK_ENTRY_REDESIGN.md
@@ -120,14 +120,14 @@ class UnitOfMeasureTest {
 
         Set<UnitOfMeasure> weightVolumeLengthUnits = Set.of(
                 UnitOfMeasure.MILLIGRAM, UnitOfMeasure.GRAM, UnitOfMeasure.KILOGRAM, UnitOfMeasure.METRIC_TON,
-                UnitOfMeasure.MILLILITER, UnitOfMeasure.LITER,
+                UnitOfMeasure.MILLILITER, UnitOfMeasure.CENTILITER, UnitOfMeasure.LITER,
                 UnitOfMeasure.MILLIMETER, UnitOfMeasure.CENTIMETER, UnitOfMeasure.METER);
-        assertThat(weightVolumeLengthUnits).hasSize(9);
+        assertThat(weightVolumeLengthUnits).hasSize(10);
         assertThat(weightVolumeLengthUnits).allSatisfy(unit -> assertThat(unit.role()).isEqualTo(UnitOfMeasureRole.BASE));
 
-        // PIECE + the 9 weight/volume/length units. UNCHANGED by section 4 - the stock-unit
+        // PIECE + the 10 weight/volume/length units. UNCHANGED by section 4 - the stock-unit
         // picker must not grow with container words, which is that section's whole correction.
-        assertThat(UnitOfMeasure.baseUnits()).hasSize(10);
+        assertThat(UnitOfMeasure.baseUnits()).hasSize(11);
         // 22 declared PACKAGING + PIECE, which is declared BASE but may serve as a pack: a
         // turmeric sold in 34 g pieces is G + PIECE + 34. See UnitOfMeasure.canServeAs.
         assertThat(UnitOfMeasure.packagingUnits()).hasSize(23);
