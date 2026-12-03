@@ -84,6 +84,8 @@ class UnitOfMeasureAliasTest {
         table.put("liters", UnitOfMeasure.LITER);
         table.put("ml", UnitOfMeasure.MILLILITER);
         table.put("mls", UnitOfMeasure.MILLILITER);
+        table.put("cl", UnitOfMeasure.CENTILITER);
+        table.put("centilitre", UnitOfMeasure.CENTILITER);
 
         // Length.
         table.put("m", UnitOfMeasure.METER);

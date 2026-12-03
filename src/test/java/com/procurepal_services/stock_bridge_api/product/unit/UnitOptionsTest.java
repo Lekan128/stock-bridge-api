@@ -335,7 +335,7 @@ class UnitOptionsTest {
     @Test
     void aContainerIsAPackOnAMeasuredProductNeverTheStockUnitItself() {
         List<UnitOption> bottled = UnitOptions.forProduct("ML", "BOTTLE", new BigDecimal("750"));
-        assertThat(bottled).extracting(UnitOption::label).containsExactly("ml", "Bottle of 750 ml", "L");
+        assertThat(bottled).extracting(UnitOption::label).containsExactly("ml", "Bottle of 750 ml", "cl", "L");
         assertThat(bottled.get(1).factorToStockUnit()).isEqualByComparingTo("750");
         assertThat(bottled.get(1).isDefault())
                 .as("the pack is what a form preselects - section 2.1")
@@ -343,7 +343,7 @@ class UnitOptionsTest {
 
         // Tomorrow's keg: same stock unit, same balance, a different container.
         List<UnitOption> kegged = UnitOptions.forProduct("ML", "KEG", new BigDecimal("2000"));
-        assertThat(kegged).extracting(UnitOption::label).containsExactly("ml", "Keg of 2,000 ml", "L");
+        assertThat(kegged).extracting(UnitOption::label).containsExactly("ml", "Keg of 2,000 ml", "cl", "L");
         assertThat(kegged.get(1).factorToStockUnit()).isEqualByComparingTo("2000");
     }
 
