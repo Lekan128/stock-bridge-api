@@ -86,4 +86,8 @@ public interface ClientRepository extends JpaRepository<Client, UUID>, JpaSpecif
     /** Whether a company is the shared demo (V86). A plain column read, cheap enough to ask per request. */
     @Query("SELECT c.demo FROM Client c WHERE c.id = :id")
     java.util.Optional<Boolean> findDemoFlagById(@org.springframework.data.repository.query.Param("id") UUID id);
+
+    /** Whether a company is a visitor's own demo from "Try the demo" (V110). */
+    @Query("SELECT c.visitorDemo FROM Client c WHERE c.id = :id")
+    java.util.Optional<Boolean> findVisitorDemoFlagById(@org.springframework.data.repository.query.Param("id") UUID id);
 }

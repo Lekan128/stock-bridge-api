@@ -32,7 +32,7 @@ public class FirstWeekService {
     private final NamedParameterJdbcTemplate jdbc;
 
     /** The window's clients: self-service buying companies, never the platform owner. */
-    private static final String WINDOW = "c.client_type = 'COMPANY' AND NOT c.is_platform_owner"
+    private static final String WINDOW = "c.client_type = 'COMPANY' AND NOT c.is_platform_owner AND NOT c.is_visitor_demo"
             + " AND c.created_at > now() - make_interval(days => :days)";
 
     /**

@@ -20,6 +20,8 @@ final class ClientSpecifications {
     static Specification<Client> search(String search, Boolean active, Boolean sellsStock) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            // Visitor demos from "Try the demo" come and go all day; SuperAdmin sees them in their own panel.
+            predicates.add(cb.isFalse(root.get("visitorDemo")));
 
             if (search != null && !search.isBlank()) {
                 String pattern = "%" + search.trim().toLowerCase() + "%";

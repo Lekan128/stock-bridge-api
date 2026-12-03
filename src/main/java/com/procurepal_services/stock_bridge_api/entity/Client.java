@@ -188,6 +188,13 @@ public class Client {
     private boolean demo;
 
     /**
+     * A visitor's own demo from "Try the demo" (V110): always a demo too. Made, handed out and deleted by
+     * {@code VisitorDemoService}; never listed in SuperAdmin's companies.
+     */
+    @Column(name = "is_visitor_demo", nullable = false)
+    private boolean visitorDemo;
+
+    /**
      * The answer to the first-week question "What happens to your stock?" (V49): USE, SELL or BOTH,
      * null until answered. Kept so it is asked once on any phone. See {@code SellingSettingsService}.
      */

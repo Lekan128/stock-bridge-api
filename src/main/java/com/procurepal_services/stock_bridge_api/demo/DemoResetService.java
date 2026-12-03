@@ -9,8 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -50,15 +48,17 @@ public class DemoResetService {
     static final Set<String> KEPT = Set.of(
             "users", "roles", "client_setting_changes", "onboarding_messages", "push_subscriptions",
             "setup_requests", "product_changes", "user_branches", "user_areas", "branches", "areas",
-            "orders");
+            "orders",
+            // Try the demo's own bookkeeping (V110): never a row for the shared demo.
+            "visitor_demos", "demo_visits");
 
     /** In the order they are emptied - forced by the foreign keys, see {@link #wipe}. */
     static final List<String> WIPED = List.of(
             "notifications", "carts", "stock_write_undo", "stock_idempotency_keys", "phone_sync_status",
             "area_move_returns", "area_moves", "stock_requests", "delivery_send_backs", "purchase_order_emails",
             "price_requests", "tickets", "bill_payments", "bill_lines", "bills", "branch_tables", "sale_charges",
-            "branch_charges", "cash_money_out", "cash_days", "sales", "payment_accounts", "stock_movements", "stock_transfers", "expected_deliveries", "area_stock",
-            "product_branches", "branch_stock", "product_price_changes", "product_ingredients", "product_made_in", "products", "product_vendors", "import_sessions",
+            "branch_charges", "cash_money_out", "cash_days", "counter_lines", "sales", "payment_accounts", "stock_movements", "stock_transfers", "expected_deliveries", "area_stock",
+            "product_branches", "branch_stock", "product_price_changes", "branch_product_checks", "price_list_prices", "price_lists", "product_ingredients", "product_made_in", "products", "product_vendors", "import_sessions",
             "product_list_files", "company_vendors", "company_categories", "product_sku_settings", "delivery_addresses");
 
     public enum State { RUNNING, DONE, FAILED }
@@ -74,12 +74,9 @@ public class DemoResetService {
     private final TenantScopeExecutor tenantScopeExecutor;
     private final DemoSeeder demoSeeder;
 
+    private final DemoWorker demoWorker;
+
     private final Map<UUID, Status> statuses = new ConcurrentHashMap<>();
-    private final ExecutorService runner = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "demo-reset");
-        thread.setDaemon(true);
-        return thread;
-    });
 
     /**
      * Marks a company as the demo, or back to an ordinary company - the step that makes a company's data
@@ -188,7 +185,7 @@ public class DemoResetService {
         OffsetDateTime startedAt = OffsetDateTime.now();
         Status running = new Status(State.RUNNING, "Starting", startedAt, null, null, null);
         statuses.put(clientId, running);
-        runner.submit(() -> run(clientId, client.getSlug(), ownerId, startedAt));
+        demoWorker.submit(() -> run(clientId, client.getSlug(), ownerId, startedAt));
         return running;
     }
 
@@ -263,7 +260,7 @@ public class DemoResetService {
      * areas; transfer lines (which point at movements) before movements; import sessions last of the rows
      * that products and movements point at.
      */
-    void wipe(UUID clientId) {
+    public void wipe(UUID clientId) {
         MapSqlParameterSource params = params(clientId);
         String[] statements = {
                 "DELETE FROM notifications WHERE client_id = :clientId",
@@ -294,6 +291,8 @@ public class DemoResetService {
                 "DELETE FROM branch_charges WHERE client_id = :clientId",
                 "DELETE FROM cash_money_out WHERE client_id = :clientId",
                 "DELETE FROM cash_days WHERE client_id = :clientId",
+                // Counter sales' kitchen lines (V109) point at the movements.
+                "DELETE FROM counter_lines WHERE client_id = :clientId",
                 "DELETE FROM sales WHERE client_id = :clientId",
                 "DELETE FROM payment_accounts WHERE client_id = :clientId",
                 """
@@ -307,6 +306,12 @@ public class DemoResetService {
                 "DELETE FROM product_branches WHERE client_id = :clientId",
                 "DELETE FROM branch_stock WHERE client_id = :clientId",
                 "DELETE FROM product_price_changes WHERE client_id = :clientId",
+                // Made-here checks per branch (V108) and branch prices (V107): back to one price for every branch.
+                "DELETE FROM branch_product_checks WHERE client_id = :clientId",
+                "DELETE FROM price_list_prices WHERE client_id = :clientId",
+                "UPDATE branches SET price_list_id = NULL WHERE client_id = :clientId",
+                "UPDATE clients SET branch_prices = FALSE, branch_prices_off_list_id = NULL WHERE id = :clientId",
+                "DELETE FROM price_lists WHERE client_id = :clientId",
                 // Recipes (V95): an ingredient points at another product.
                 "DELETE FROM product_ingredients WHERE client_id = :clientId",
                 "DELETE FROM product_made_in WHERE client_id = :clientId",
