@@ -28,5 +28,7 @@ public record FirstWeekShop(
         boolean activated,
         boolean habit,
         Map<String, OffsetDateTime> messages,
-        String supportAccess) {
+        String supportAccess,
+        // The owner tried the visitor demo on the same browser before signing up (TRY_THE_DEMO_PLAN.md, version 3).
+        boolean triedDemo) {
 }

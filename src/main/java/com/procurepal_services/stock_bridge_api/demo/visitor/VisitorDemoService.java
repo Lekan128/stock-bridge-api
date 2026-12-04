@@ -13,6 +13,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -215,6 +216,63 @@ public class VisitorDemoService {
         return Boolean.TRUE.equals(ended);
     }
 
+    /**
+     * The visitor made their own company from the demo (version 3; owner, 2026-12-04: "the demo will be deleted when
+     * they sign up"). Called after the signup has been saved, with the browser's demo key: the new company is marked
+     * "Tried the demo" for First week, and a demo still in use on that browser ends at once and is deleted at the
+     * keeper's next run. A demo that already ended in the last day still marks the company. Never fails a signup.
+     *
+     * @return whether a demo in use was ended
+     */
+    public boolean signedUp(String browserKey, UUID newOwnerId) {
+        if (browserKey == null || browserKey.length() < 16 || browserKey.length() > 200 || newOwnerId == null) {
+            return false;
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource("browser", hash(browserKey)).addValue("owner", newOwnerId);
+        Boolean ended = transactions.execute(tx -> {
+            List<Map<String, Object>> visits = jdbc.query("""
+                    SELECT id, state, client_id FROM demo_visits
+                    WHERE browser_key_hash = :browser AND started_at IS NOT NULL
+                      AND (state <> 'ENDED' OR ended_at > now() - interval '1 day')
+                    """, params, (rs, n) -> {
+                Map<String, Object> row = new HashMap<>();
+                row.put("id", rs.getObject("id", UUID.class));
+                row.put("state", rs.getString("state"));
+                row.put("client_id", rs.getObject("client_id", UUID.class));
+                return row;
+            });
+            if (visits.isEmpty()) {
+                return false;
+            }
+            jdbc.update("""
+                    UPDATE clients SET tried_demo = TRUE
+                    WHERE id = (SELECT client_id FROM users WHERE id = :owner) AND NOT is_demo
+                    """, params);
+            boolean endedOne = false;
+            for (Map<String, Object> visit : visits) {
+                if (!"IN_DEMO".equals(visit.get("state")) || visit.get("client_id") == null) {
+                    continue;
+                }
+                UUID demo = (UUID) visit.get("client_id");
+                int taken = jdbc.update("""
+                        UPDATE visitor_demos SET state = 'ENDING'
+                        WHERE client_id = :demo AND state = 'IN_USE' AND visit_id = :visit
+                        """, new MapSqlParameterSource("demo", demo).addValue("visit", visit.get("id")));
+                if (taken > 0) {
+                    stopSignIns(demo);
+                    endedOne = true;
+                }
+                endVisits(List.of((UUID) visit.get("id")), "SIGNED_UP");
+            }
+            return endedOne;
+        });
+        if (Boolean.TRUE.equals(ended)) {
+            log.info("Visitor demo ended: its visitor made their own company");
+            fillIfNeeded();
+        }
+        return Boolean.TRUE.equals(ended);
+    }
+
     /** Where a live visit stands, claiming a ready demo for it when it's its turn. */
     private DemoState follow(Map<String, Object> visit) {
         UUID visitId = (UUID) visit.get("id");
@@ -399,7 +457,7 @@ public class VisitorDemoService {
                     RETURNING requested_at, started_at, ended_at, ended_how
                 )
                 INSERT INTO visitor_demo_daily AS d (day, asked, opened, waited, left_waiting, ended_by_visitor,
-                                                     ended_idle, ended_day, demo_minutes)
+                                                     ended_idle, ended_day, signed_up, demo_minutes)
                 SELECT (requested_at AT TIME ZONE 'Africa/Lagos')::date,
                        count(*),
                        count(started_at),
@@ -408,6 +466,7 @@ public class VisitorDemoService {
                        count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'VISITOR'),
                        count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'IDLE'),
                        count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'DAY'),
+                       count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'SIGNED_UP'),
                        coalesce(round(sum(extract(epoch FROM ended_at - started_at) / 60)
                                 FILTER (WHERE started_at IS NOT NULL)), 0)
                 FROM gone
@@ -420,6 +479,7 @@ public class VisitorDemoService {
                     ended_by_visitor = d.ended_by_visitor + excluded.ended_by_visitor,
                     ended_idle = d.ended_idle + excluded.ended_idle,
                     ended_day = d.ended_day + excluded.ended_day,
+                    signed_up = d.signed_up + excluded.signed_up,
                     demo_minutes = d.demo_minutes + excluded.demo_minutes
                 """, new MapSqlParameterSource("keep", KEEP_VISIT.toSeconds()));
         if (counted > 0) {
@@ -528,8 +588,11 @@ public class VisitorDemoService {
             Integer averageMinutesToday, Month last30Days, String fillStep, List<Change> changes) {
     }
 
-    /** The last 30 days, visit records deleted or not. averageMinutes is over the demos that have ended. */
-    public record Month(long opened, long waited, long leftWaiting, Integer averageMinutes) {
+    /**
+     * The last 30 days, visit records deleted or not. signedUp: demos that ended with the visitor making their own
+     * company. averageMinutes is over the demos that have ended.
+     */
+    public record Month(long opened, long waited, long leftWaiting, long signedUp, Integer averageMinutes) {
     }
 
     public record Change(int oldMinutes, int newMinutes, String by, OffsetDateTime at) {
@@ -556,24 +619,28 @@ public class VisitorDemoService {
         // The last 30 days: the days already counted, plus the visits not yet counted (the last day or so).
         Map<String, Object> month = jdbc.queryForMap("""
                 SELECT sum(opened) AS opened, sum(waited) AS waited, sum(left_waiting) AS left_waiting,
-                       sum(demo_minutes) AS minutes, sum(ended) AS ended
+                       sum(signed_up) AS signed_up, sum(demo_minutes) AS minutes, sum(ended) AS ended
                 FROM (
-                    SELECT opened, waited, left_waiting, demo_minutes, ended_by_visitor + ended_idle + ended_day AS ended
+                    SELECT opened, waited, left_waiting, signed_up, demo_minutes,
+                           ended_by_visitor + ended_idle + ended_day + signed_up AS ended
                     FROM visitor_demo_daily
                     WHERE day > (now() AT TIME ZONE 'Africa/Lagos')::date - 30
                     UNION ALL
                     SELECT count(started_at),
                            count(*) FILTER (WHERE started_at > requested_at + interval '30 seconds'),
                            count(*) FILTER (WHERE ended_how = 'LEFT'),
+                           count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'SIGNED_UP'),
                            coalesce(round(sum(extract(epoch FROM ended_at - started_at) / 60)
                                     FILTER (WHERE state = 'ENDED' AND started_at IS NOT NULL)), 0),
-                           count(*) FILTER (WHERE state = 'ENDED' AND started_at IS NOT NULL AND ended_how IN ('VISITOR', 'IDLE', 'DAY'))
+                           count(*) FILTER (WHERE state = 'ENDED' AND started_at IS NOT NULL
+                                            AND ended_how IN ('VISITOR', 'IDLE', 'DAY', 'SIGNED_UP'))
                     FROM demo_visits
                     WHERE (requested_at AT TIME ZONE 'Africa/Lagos')::date > (now() AT TIME ZONE 'Africa/Lagos')::date - 30
                 ) counted
                 """, Map.of());
         long monthEnded = num(month, "ended");
         Month last30 = new Month(num(month, "opened"), num(month, "waited"), num(month, "left_waiting"),
+                num(month, "signed_up"),
                 monthEnded == 0 ? null : (int) Math.round((double) num(month, "minutes") / monthEnded));
         List<Change> changes = jdbc.query("""
                 SELECT old_idle_minutes, new_idle_minutes, changed_by_username, changed_at

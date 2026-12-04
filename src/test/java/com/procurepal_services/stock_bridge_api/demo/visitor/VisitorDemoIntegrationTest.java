@@ -325,6 +325,31 @@ class VisitorDemoIntegrationTest {
     }
 
     @Test
+    void signingUpFromTheDemoDeletesItAndMarksTheNewCompany() {
+        UUID demo = maker.makeEmpty();
+        String browser = browserKey();
+        start(browser, "token", HttpStatus.OK);
+        List<UUID> people = jdbc.queryForList("SELECT id FROM users WHERE client_id = ?", UUID.class, demo);
+
+        TenantLoginResponse own = signup(browser);
+        assertThat(own.tokens().accessToken()).isNotBlank();
+        assertThat(jdbc.queryForObject("SELECT tried_demo FROM clients WHERE slug = ?", Boolean.class,
+                own.user().clientIdentifier())).isTrue();
+        Map<String, Object> after = status(browser);
+        assertThat(after.get("state")).isEqualTo("ENDED");
+        assertThat(after.get("endedHow")).isEqualTo("SIGNED_UP");
+        service.tick();
+        assertNothingLeft(demo, people);
+        assertThat(service.summary().last30Days().signedUp()).isOne();
+
+        // A plain signup, or one with a key that never opened a demo, isn't marked; a made-up key ends nothing.
+        TenantLoginResponse plain = signup();
+        TenantLoginResponse stranger = signup(browserKey());
+        assertThat(jdbc.queryForList("SELECT tried_demo FROM clients WHERE slug IN (?, ?)", Boolean.class,
+                plain.user().clientIdentifier(), stranger.user().clientIdentifier())).containsOnly(false);
+    }
+
+    @Test
     void theRemoverNeverTouchesARealCompany() {
         TenantLoginResponse owner = signup();
         UUID clientId = UUID.fromString(jdbc.queryForObject("SELECT id::text FROM clients WHERE slug = ?", String.class,
@@ -460,10 +485,14 @@ class VisitorDemoIntegrationTest {
     }
 
     private TenantLoginResponse signup() {
+        return signup(null);
+    }
+
+    private TenantLoginResponse signup(String demoBrowserKey) {
         String unique = UUID.randomUUID().toString();
         return restTemplate.postForObject("/api/clients/signup",
                 new ClientSignupRequest("Real Shop " + unique.substring(0, 8), null,
-                        "owner-" + unique + "@example.com", PASSWORD, PASSWORD),
+                        "owner-" + unique + "@example.com", PASSWORD, PASSWORD, null, null, null, demoBrowserKey),
                 TenantLoginResponse.class);
     }
 

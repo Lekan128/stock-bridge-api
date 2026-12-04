@@ -52,7 +52,7 @@ public class FirstWeekService {
         String matching = WINDOW + (term == null ? "" : " AND (lower(c.name) LIKE :term OR c.slug LIKE :term)");
 
         List<FirstWeekShop> shops = jdbc.query(
-                "SELECT c.id, c.name, c.slug, c.phone, c.created_at,"
+                "SELECT c.id, c.name, c.slug, c.phone, c.created_at, c.tried_demo,"
                         + " (SELECT u.phone FROM users u WHERE u.client_id = c.id AND u.is_root LIMIT 1) AS owner_phone,"
                         + " r.id AS request_id, r.status AS request_status, COALESCE(r.counts_as_founding, false) AS founding,"
                         + " (SELECT u.is_active FROM users u WHERE u.client_id = c.id AND u.username = '"
@@ -83,7 +83,8 @@ public class FirstWeekService {
                             activated(activity, createdAt),
                             activity.activeDaysFirstWeek() >= 5,
                             new LinkedHashMap<>(),
-                            support == null ? null : (Boolean.TRUE.equals(support) ? "ON" : "OFF"));
+                            support == null ? null : (Boolean.TRUE.equals(support) ? "ON" : "OFF"),
+                            rs.getBoolean("tried_demo"));
                 });
 
         if (!shops.isEmpty()) {
