@@ -277,6 +277,54 @@ class VisitorDemoIntegrationTest {
     }
 
     @Test
+    void aVisitorTriesTheAppAsEachOfTheirDemosPeopleAndBack() {
+        maker.makeEmpty();
+        String owner = accessToken(start(browserKey(), "token", HttpStatus.OK));
+        UUID ownerId = userIdIn(owner);
+        UUID waiter = addStaff(owner, "tunde.bello", "Tunde", "Bello", "Waiter");
+        UUID visitorsOwn = addStaff(owner, "someone.new", "Some", "One", "Cook"); // added by the visitor: not offered
+
+        List<Map<String, Object>> people = people(owner, HttpStatus.OK);
+        assertThat(people).extracting(person -> person.get("role")).containsExactly("Owner", "Waiter");
+        assertThat(people.get(0)).containsEntry("where", "All branches").containsEntry("current", true);
+        assertThat(people.get(1)).containsEntry("name", "Tunde Bello").containsEntry("current", false);
+        assertThat((String) people.get(1).get("can")).contains("Can’t change prices");
+
+        // As the waiter: signed in as him, no password; the list now marks him.
+        ResponseEntity<TenantLoginResponse> asWaiter = switchTo(owner, waiter);
+        assertThat(asWaiter.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String waiterToken = asWaiter.getBody().tokens().accessToken();
+        assertThat(userIdIn(waiterToken)).isEqualTo(waiter);
+        assertThat(people(waiterToken, HttpStatus.OK).get(1)).containsEntry("current", true);
+
+        // Back to the owner, from the waiter.
+        assertThat(userIdIn(switchTo(waiterToken, ownerId).getBody().tokens().accessToken())).isEqualTo(ownerId);
+        // Never someone outside the sample people.
+        assertThat(switchTo(owner, visitorsOwn).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void tryingItAsSomeoneIsOnlyForYourOwnDemoWhileItLasts() {
+        // A real company: nobody can sign in as someone else.
+        String real = signup().tokens().accessToken();
+        people(real, HttpStatus.FORBIDDEN);
+        assertThat(switchTo(real, userIdIn(real)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // Another visitor's demo: its people can't be reached from mine.
+        maker.makeEmpty();
+        maker.makeEmpty();
+        String mine = accessToken(start(browserKey(), "token", HttpStatus.OK));
+        String theirs = accessToken(start(browserKey(), "token", HttpStatus.OK));
+        UUID theirWaiter = addStaff(theirs, "tunde.bello", "Tunde", "Bello", "Waiter");
+        assertThat(switchTo(mine, theirWaiter).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // An ended demo: refused, even with a token that hasn't run out yet.
+        restTemplate.exchange("/api/demo/end", HttpMethod.POST, new HttpEntity<>(null, bearer(mine)), Map.class);
+        people(mine, HttpStatus.FORBIDDEN);
+        assertThat(switchTo(mine, userIdIn(mine)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
     void theRemoverNeverTouchesARealCompany() {
         TenantLoginResponse owner = signup();
         UUID clientId = UUID.fromString(jdbc.queryForObject("SELECT id::text FROM clients WHERE slug = ?", String.class,
@@ -369,6 +417,35 @@ class VisitorDemoIntegrationTest {
     private UUID clientIdIn(String accessToken) {
         String payload = new String(java.util.Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]));
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"clientId\"\\s*:\\s*\"([^\"]+)\"").matcher(payload);
+        assertThat(m.find()).as(payload).isTrue();
+        return UUID.fromString(m.group(1));
+    }
+
+    private UUID addStaff(String ownerToken, String username, String first, String last, String job) {
+        UUID storekeeper = jdbc.queryForObject("SELECT id FROM roles WHERE client_id IS NULL AND name = 'STOREKEEPER'", UUID.class);
+        ResponseEntity<Map> made = restTemplate.exchange("/api/users", HttpMethod.POST, new HttpEntity<>(
+                new com.procurepal_services.stock_bridge_api.user.dto.CreateUserRequest(username, PASSWORD, storekeeper,
+                        first, last, null, null, job, null, null), bearer(ownerToken)), Map.class);
+        assertThat(made.getStatusCode().is2xxSuccessful()).as(String.valueOf(made.getBody())).isTrue();
+        return UUID.fromString((String) made.getBody().get("id"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> people(String token, HttpStatus expected) {
+        ResponseEntity<Object> response = restTemplate.exchange("/api/demo/people", HttpMethod.GET,
+                new HttpEntity<>(null, bearer(token)), Object.class);
+        assertThat(response.getStatusCode()).isEqualTo(expected);
+        return expected == HttpStatus.OK ? (List<Map<String, Object>>) response.getBody() : List.of();
+    }
+
+    private ResponseEntity<TenantLoginResponse> switchTo(String token, UUID userId) {
+        return restTemplate.exchange("/api/demo/switch", HttpMethod.POST,
+                new HttpEntity<>(new VisitorDemoController.SwitchRequest(userId), bearer(token)), TenantLoginResponse.class);
+    }
+
+    private static UUID userIdIn(String accessToken) {
+        String payload = new String(java.util.Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"sub\"\\s*:\\s*\"([^\"]+)\"").matcher(payload);
         assertThat(m.find()).as(payload).isTrue();
         return UUID.fromString(m.group(1));
     }

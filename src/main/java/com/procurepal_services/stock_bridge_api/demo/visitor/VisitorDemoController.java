@@ -1,9 +1,12 @@
 package com.procurepal_services.stock_bridge_api.demo.visitor;
 
 import com.procurepal_services.stock_bridge_api.auth.ApiError;
+import com.procurepal_services.stock_bridge_api.auth.dto.TenantLoginResponse;
+import com.procurepal_services.stock_bridge_api.security.AuthenticatedUserPrincipal;
 import com.procurepal_services.stock_bridge_api.security.SuperAdminPrincipal;
 import com.procurepal_services.stock_bridge_api.tenant.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class VisitorDemoController {
 
     private final VisitorDemoService visitorDemoService;
+    private final VisitorDemoPeople visitorDemoPeople;
 
     public record StartRequest(String browserKey, String turnstileToken) {
     }
@@ -61,6 +65,22 @@ public class VisitorDemoController {
     @PostMapping("/api/demo/end")
     public Map<String, Object> end() {
         return Map.of("ended", visitorDemoService.end(TenantContext.get()));
+    }
+
+    /** "Try it as" (version 2): the demo restaurant's people, by role. Only inside the caller's own visitor demo. */
+    @GetMapping("/api/demo/people")
+    public List<VisitorDemoPeople.Person> people(@AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return visitorDemoPeople.people(principal.getClientId(), principal.getUserId());
+    }
+
+    public record SwitchRequest(UUID userId) {
+    }
+
+    /** "Try it as": signed in as that person of the same demo, no password. Checked in VisitorDemoPeople. */
+    @PostMapping("/api/demo/switch")
+    public TenantLoginResponse switchPerson(@RequestBody SwitchRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return visitorDemoPeople.switchTo(principal.getClientId(), principal.getUserId(), request.userId());
     }
 
     @GetMapping("/api/superadmin/visitor-demos")
