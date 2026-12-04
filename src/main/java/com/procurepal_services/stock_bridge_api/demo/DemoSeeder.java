@@ -427,30 +427,50 @@ public class DemoSeeder {
         return productManagementService.create(request.forAllBranches(), null, ownerId).id();
     }
 
+    /**
+     * Each sample picture's address once it is in S3, so every demo after the first since the server started points
+     * at the same file instead of storing it again (TRY_THE_DEMO_PLAN.md: one shared set under demo/sample/).
+     */
+    private final Map<String, String> samplePictureUrls = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The product's picture from {@code demo/images/<key>.jpg}, if there is one and pictures can be stored. */
     private boolean attachPicture(UUID clientId, UUID productId, String key) {
-        if (!s3ImageService.isConfigured()) {
+        String url = samplePictureUrl(key);
+        if (url == null) {
             return false;
+        }
+        jdbc.update("UPDATE products SET image_url = :url WHERE id = :id AND client_id = :clientId",
+                params(clientId).addValue("url", url).addValue("id", productId));
+        return true;
+    }
+
+    /** The shared copy of a sample picture, stored the first time it is asked for; null when there is none. */
+    private String samplePictureUrl(String key) {
+        String known = samplePictureUrls.get(key);
+        if (known != null) {
+            return known;
+        }
+        if (!s3ImageService.isConfigured()) {
+            return null;
         }
         ClassPathResource resource = new ClassPathResource("demo/images/" + key + ".jpg");
         if (!resource.exists()) {
-            return false;
+            return null;
         }
         byte[] content;
         try (InputStream in = resource.getInputStream()) {
             content = in.readAllBytes();
         } catch (IOException e) {
             log.warn("Could not read demo picture {}: {}", key, e.getMessage());
-            return false;
+            return null;
         }
-        UploadResult uploaded = s3ImageService.uploadDemoImage(clientId, key + ".jpg", content, "image/jpeg");
+        UploadResult uploaded = s3ImageService.uploadSampleImage(key + ".jpg", content, "image/jpeg");
         if (!uploaded.success()) {
             log.warn("Could not store demo picture {}: {}", key, uploaded.failureReason());
-            return false;
+            return null;
         }
-        jdbc.update("UPDATE products SET image_url = :url WHERE id = :id AND client_id = :clientId",
-                params(clientId).addValue("url", uploaded.url()).addValue("id", productId));
-        return true;
+        samplePictureUrls.put(key, uploaded.url());
+        return uploaded.url();
     }
 
     // ------------------------------------------------------------------------------------------ history

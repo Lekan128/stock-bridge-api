@@ -35,7 +35,17 @@ public record ClientSignupRequest(
         // Honeypot. The sign-up form renders this field hidden from people (off-screen, not
         // focusable, autocomplete off), so a human never fills it and a naive form-filling bot
         // does. Anything here means the request is refused. Deliberately named like a real field.
-        @Size(max = 500) String website) {
+        @Size(max = 500) String website,
+        // The browser's visitor-demo key, when the owner signs up from the demo (TRY_THE_DEMO_PLAN.md, version 3):
+        // their demo is deleted and the company marked "Tried the demo". Optional.
+        @Size(max = 200) String demoBrowserKey) {
+
+    /** The form from before signup could come from the visitor demo. */
+    public ClientSignupRequest(
+            String name, String clientIdentifier, String adminEmail, String password, String confirmPassword,
+            String phone, UUID setupRequestId, String website) {
+        this(name, clientIdentifier, adminEmail, password, confirmPassword, phone, setupRequestId, website, null);
+    }
 
     public ClientSignupRequest(
             String name, String clientIdentifier, String adminEmail, String password, String confirmPassword,

@@ -49,6 +49,19 @@ app:
     # Web Push (STOCK_AREAS_PART_5.md): who push services contact about our messages. The key pair
     # itself is made on first use and kept in the database (push_vapid); nothing else to set.
     subject: ${PUSH_SUBJECT:mailto:support@procurepaddy.com}
+  # Try the demo (TRY_THE_DEMO_PLAN.md): a visitor's own demo company, no signup. Off until a server has real
+  # Cloudflare Turnstile keys: set VISITOR_DEMOS_ENABLED=true and TURNSTILE_SECRET_KEY together. Cloudflare's test
+  # secret keys are refused here (they accept any answer, so they stop no bot); only the local profile allows them.
+  demo:
+    visitor:
+      enabled: ${VISITOR_DEMOS_ENABLED:false}
+      ready: ${VISITOR_DEMOS_READY:2}
+      max-total: ${VISITOR_DEMOS_MAX_TOTAL:20}
+      max-age: ${VISITOR_DEMOS_MAX_AGE:24h}
+      ip-open-limit: ${VISITOR_DEMOS_IP_OPEN_LIMIT:2}
+      ip-hour-limit: ${VISITOR_DEMOS_IP_HOUR_LIMIT:4}
+      turnstile-secret: ${TURNSTILE_SECRET_KEY:}
+      allow-test-keys: false
   selling:
     # SELLING_PRICE_PLAN.md Phase 7. "pilot": only ProcurePal and companies support has turned
     # selling on for are offered it. "open": every company - the launch. Defaults to pilot so a

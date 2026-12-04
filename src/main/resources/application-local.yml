@@ -42,6 +42,14 @@ app:
     failures-per-address: 100000
   # Local development and the test suites see the launched feature (Phase 7); deploys stay
   # pilot unless SELLING_ROLLOUT=open.
+  # Cloudflare's test keys, on this computer only (owner, 2026-12-03). The site key the UI pairs with it
+  # (3x00000000000000000000FF) always shows the check; this secret accepts any answer.
+  demo:
+    visitor:
+      # On by default here so "Try the demo" works locally; off by default everywhere else (application.yml).
+      enabled: ${VISITOR_DEMOS_ENABLED:true}
+      turnstile-secret: ${TURNSTILE_SECRET_KEY:1x0000000000000000000000000000000AA}
+      allow-test-keys: true
   selling:
     rollout: ${SELLING_ROLLOUT:open}
   branches:
