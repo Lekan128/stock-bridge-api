@@ -434,7 +434,7 @@ public class DemoSeeder {
     private final Map<String, String> samplePictureUrls = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** The product's picture from {@code demo/images/<key>.jpg}, if there is one and pictures can be stored. */
-    private boolean attachPicture(UUID clientId, UUID productId, String key) {
+    boolean attachPicture(UUID clientId, UUID productId, String key) {
         String url = samplePictureUrl(key);
         if (url == null) {
             return false;
@@ -628,7 +628,7 @@ public class DemoSeeder {
      * How a demo sale was paid (selling till Step 1): about four in ten cash, four transfer, two card -
      * taken from the sale id rather than the seeded random, so every other figure in the demo stays as it was.
      */
-    private static com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod paymentFor(UUID saleId) {
+    static com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod paymentFor(UUID saleId) {
         int slot = Math.floorMod(saleId.hashCode(), 10);
         return slot < 4 ? com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod.CASH
                 : slot < 8 ? com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod.TRANSFER
@@ -723,8 +723,14 @@ public class DemoSeeder {
         return new Staff(chef, mainStore, secondStore, waiter);
     }
 
-    private UUID ensureUser(UUID clientId, UUID ownerId, String username, String firstName, String lastName,
+    UUID ensureUser(UUID clientId, UUID ownerId, String username, String firstName, String lastName,
             String jobTitle, UUID roleId, UUID branchId) {
+        return ensureUser(clientId, ownerId, username, firstName, lastName, jobTitle, roleId, branchId, null);
+    }
+
+    /** The same, limited to these areas of the branch (null: every area). */
+    UUID ensureUser(UUID clientId, UUID ownerId, String username, String firstName, String lastName,
+            String jobTitle, UUID roleId, UUID branchId, List<UUID> areaIds) {
         UUID existing = jdbc.query("SELECT id FROM users WHERE client_id = :clientId AND username = :username",
                 params(clientId).addValue("username", username), (rs, n) -> rs.getObject("id", UUID.class))
                 .stream().findFirst().orElse(null);
@@ -735,7 +741,7 @@ public class DemoSeeder {
         // Random and never shown (bcrypt reads at most 72 bytes; this is 64).
         String password = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
         return userManagementService.create(new CreateUserRequest(username, password, roleId, firstName, lastName,
-                null, null, jobTitle, List.of(branchId), null), ownerId).id();
+                null, null, jobTitle, List.of(branchId), areaIds), ownerId).id();
     }
 
     /**
@@ -929,7 +935,7 @@ public class DemoSeeder {
      * The services stamp "now" on what they create; this puts the set-up back on the first day and the
      * record of each stock write on when it happened, so the screens read like ninety days of use.
      */
-    private void backdate(UUID clientId, OffsetDateTime start) {
+    void backdate(UUID clientId, OffsetDateTime start) {
         MapSqlParameterSource params = params(clientId).addValue("start", start);
         for (String table : List.of("branches", "areas", "company_categories", "company_vendors", "products",
                 "product_vendors")) {
@@ -962,13 +968,13 @@ public class DemoSeeder {
     // -------------------------------------------------------------------------------------------- helpers
 
     /** A time on {@code date} in Lagos, or null when it is still to come. */
-    private static OffsetDateTime at(LocalDate date, int hour, int minute, OffsetDateTime now) {
+    static OffsetDateTime at(LocalDate date, int hour, int minute, OffsetDateTime now) {
         OffsetDateTime at = date.atTime(LocalTime.of(hour, 0)).plusMinutes(minute).atZone(LAGOS).toOffsetDateTime();
         return at.isBefore(now.minusMinutes(5)) ? at : null;
     }
 
     /** Fridays and Saturdays are busy, Mondays quiet. */
-    private static double busyness(DayOfWeek day) {
+    static double busyness(DayOfWeek day) {
         return switch (day) {
             case FRIDAY, SATURDAY -> 1.3;
             case SUNDAY -> 1.1;
@@ -990,7 +996,7 @@ public class DemoSeeder {
     }
 
     /** To the nearest ₦50, the way market prices are said. */
-    private static BigDecimal roundPrice(BigDecimal value) {
+    static BigDecimal roundPrice(BigDecimal value) {
         return value.divide(BigDecimal.valueOf(50), 0, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(50));
     }
 

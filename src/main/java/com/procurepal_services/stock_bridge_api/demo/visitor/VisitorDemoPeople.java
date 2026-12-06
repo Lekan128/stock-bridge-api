@@ -34,7 +34,10 @@ public class VisitorDemoPeople {
     private record Sample(String role, String can) {
     }
 
-    /** The sample people (DemoSeeder), in the order they're offered; the owner is the company's root user. */
+    /**
+     * The sample people (DemoSeeder, DemoShopSeeder), in the order they're offered; the owner is the company's root
+     * user. A demo has only its own kind's people, so the two sets share one list.
+     */
     private static final Map<String, Sample> SAMPLES = new LinkedHashMap<>();
 
     static {
@@ -46,6 +49,13 @@ public class VisitorDemoPeople {
                 "The same, at the second branch: sees nothing of the first."));
         SAMPLES.put("tunde.bello", new Sample("Waiter",
                 "Takes tables’ orders at the till and sends them to the kitchen and bar. Can’t change prices or see reports."));
+        // The demo shop (version 4).
+        SAMPLES.put("chidi.eze", new Sample("Storekeeper",
+                "Receives deliveries at the warehouse, fills the shop floor, sends stock to Yaba, counts."));
+        SAMPLES.put("funmi.adebayo", new Sample("Branch manager",
+                "Runs Yaba: receives stock from Surulere, sells, counts. Purchase orders wait for the owner’s approval."));
+        SAMPLES.put("ngozi.obi", new Sample("Cashier",
+                "Sells at the till. Can’t change prices or see reports."));
     }
 
     private static final String OWNER_CAN = "Sees and changes everything: prices, staff, reports and settings.";

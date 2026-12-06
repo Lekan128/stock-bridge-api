@@ -32,7 +32,11 @@ public class VisitorDemoController {
     private final VisitorDemoService visitorDemoService;
     private final VisitorDemoPeople visitorDemoPeople;
 
-    public record StartRequest(String browserKey, String turnstileToken) {
+    /** {@code kind}: RESTAURANT or SHOP, the visitor's choice (version 4); absent is the restaurant. */
+    public record StartRequest(String browserKey, String turnstileToken, String kind) {
+        public StartRequest(String browserKey, String turnstileToken) {
+            this(browserKey, turnstileToken, null);
+        }
     }
 
     public record StatusRequest(String browserKey) {
@@ -46,7 +50,8 @@ public class VisitorDemoController {
 
     @PostMapping("/api/public/demo/start")
     public VisitorDemoService.DemoState start(@RequestBody StartRequest request, HttpServletRequest http) {
-        return visitorDemoService.start(request.browserKey(), request.turnstileToken(), http.getRemoteAddr());
+        return visitorDemoService.start(request.browserKey(), request.turnstileToken(), http.getRemoteAddr(),
+                VisitorDemoKind.from(request.kind()));
     }
 
     @PostMapping("/api/public/demo/status")
@@ -67,7 +72,7 @@ public class VisitorDemoController {
         return Map.of("ended", visitorDemoService.end(TenantContext.get()));
     }
 
-    /** "Try it as" (version 2): the demo restaurant's people, by role. Only inside the caller's own visitor demo. */
+    /** "Try it as" (version 2): the demo's people, by role. Only inside the caller's own visitor demo. */
     @GetMapping("/api/demo/people")
     public List<VisitorDemoPeople.Person> people(@AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         return visitorDemoPeople.people(principal.getClientId(), principal.getUserId());

@@ -84,7 +84,7 @@ class VisitorDemoIntegrationTest {
     @BeforeEach
     void setUp() {
         when(turnstile.verify(any(), any())).thenReturn(TurnstileVerifier.Outcome.PASSED);
-        doNothing().when(maker).fillOne();
+        doNothing().when(maker).fillOne(any());
         // Each test starts from no visitor demos and no visits, as on a fresh server.
         for (UUID clientId : jdbc.queryForList("SELECT id FROM clients WHERE is_visitor_demo", UUID.class)) {
             remover.delete(clientId);
@@ -96,7 +96,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void aBrowserGetsItsOwnDemoAndAskingAgainFindsTheSameOne() {
-        UUID ready = maker.makeEmpty();
+        UUID ready = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String browser = browserKey();
 
         Map<String, Object> first = start(browser, "token", HttpStatus.OK);
@@ -117,7 +117,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void aNewDemoNeedsThePersonCheck() {
-        maker.makeEmpty();
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         when(turnstile.verify(any(), any())).thenReturn(TurnstileVerifier.Outcome.FAILED);
         ResponseEntity<ApiError> refused = restTemplate.postForEntity("/api/public/demo/start",
                 new VisitorDemoController.StartRequest(browserKey(), "bad"), ApiError.class);
@@ -142,7 +142,7 @@ class VisitorDemoIntegrationTest {
         // A second visitor from another address queues behind.
         assertThat(startFrom(late, "10.9.9.9").get("position")).isEqualTo(2);
 
-        UUID made = maker.makeEmpty();
+        UUID made = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         // The later visitor asks first, but the earlier one is still waiting: it isn't theirs.
         assertThat(status(late).get("state")).isEqualTo("WAITING");
         Map<String, Object> in = status(early);
@@ -153,7 +153,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void oneAddressHoldsAtMostTwoDemosAtOnce() {
-        maker.makeEmpty();
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         start(browserKey(), "token", HttpStatus.OK);
         start(browserKey(), "token", HttpStatus.OK);
         ResponseEntity<ApiError> third = restTemplate.postForEntity("/api/public/demo/start",
@@ -164,7 +164,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void endDemoStopsTheSignInAndTheDemoIsDeletedWithNothingLeft() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String browser = browserKey();
         Map<String, Object> in = start(browser, "token", HttpStatus.OK);
         String refreshToken = (String) ((Map<?, ?>) ((Map<?, ?>) in.get("session")).get("tokens")).get("refreshToken");
@@ -185,7 +185,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void aDemoUnusedForTheSetTimeEnds() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String browser = browserKey();
         start(browser, "token", HttpStatus.OK);
         jdbc.update("UPDATE visitor_demos SET last_seen_at = now() - interval '119 minutes' WHERE client_id = ?", demo);
@@ -200,7 +200,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void aDemoEndsAfterADayHoweverMuchItIsUsed() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String browser = browserKey();
         start(browser, "token", HttpStatus.OK);
         jdbc.update("UPDATE visitor_demos SET claimed_at = now() - interval '25 hours', last_seen_at = now() WHERE client_id = ?", demo);
@@ -210,7 +210,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void aFillCutOffByARestartIsDeleted() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         jdbc.update("UPDATE visitor_demos SET state = 'FILLING', created_at = now() - interval '1 hour' WHERE client_id = ?", demo);
         service.tick();
         assertThat(count("SELECT count(*) FROM clients WHERE id = '" + demo + "'")).isZero();
@@ -219,7 +219,7 @@ class VisitorDemoIntegrationTest {
     @Test
     void aFillWhoseServerStoppedIsDeletedAtOnceButALiveFillIsLeftAlone() throws Exception {
         // Alive: its server holds the fill lock, on a connection of its own, as VisitorDemoMaker does.
-        UUID live = maker.makeEmpty();
+        UUID live = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         jdbc.update("UPDATE visitor_demos SET state = 'FILLING', created_at = now() - interval '3 minutes' WHERE client_id = ?", live);
         try (java.sql.Connection filling = dataSource.getConnection()) {
             filling.setAutoCommit(false);
@@ -273,12 +273,151 @@ class VisitorDemoIntegrationTest {
     void aFinishedFillStartsTheNextOneWithoutWaitingForTheKeeper() {
         clearInvocations(maker);
         events.publishEvent(new VisitorDemoMaker.Filled(UUID.randomUUID()));
-        verify(maker).fillOne(); // none ready: the next fill starts now
+        verify(maker).fillOne(VisitorDemoKind.RESTAURANT); // none ready: the next fill starts now
+    }
+
+    @Test
+    void aVisitorGetsTheKindTheyChose() {
+        UUID restaurant = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        UUID shop = maker.makeEmpty(VisitorDemoKind.SHOP);
+
+        Map<String, Object> asShop = startKind(browserKey(), "SHOP");
+        assertThat(asShop).containsEntry("state", "IN").containsEntry("kind", "SHOP");
+        assertThat(clientIdIn(accessToken(asShop))).isEqualTo(shop);
+
+        // No shop left: the next shop visitor waits, though a restaurant is ready - it isn't theirs.
+        UUID spare = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        String waiting = browserKey();
+        assertThat(startKind(waiting, "SHOP")).containsEntry("state", "WAITING").containsEntry("kind", "SHOP")
+                .containsEntry("position", 1);
+        assertThat(jdbc.queryForObject("SELECT state FROM visitor_demos WHERE client_id = ?", String.class, spare))
+                .isEqualTo("READY");
+
+        // A restaurant visitor isn't behind the shop visitor in line: theirs is ready.
+        Map<String, Object> asRestaurant = startKind(browserKey(), "RESTAURANT");
+        assertThat(asRestaurant).containsEntry("state", "IN").containsEntry("kind", "RESTAURANT");
+        assertThat(List.of(restaurant, spare)).contains(clientIdIn(accessToken(asRestaurant)));
+
+        // An older page sends no kind: the restaurant.
+        assertThat(start(browserKey(), "token", HttpStatus.OK)).containsEntry("kind", "RESTAURANT");
+
+        // The shop the waiting visitor gets once one is made.
+        UUID next = maker.makeEmpty(VisitorDemoKind.SHOP);
+        Map<String, Object> now = status(waiting);
+        assertThat(now).containsEntry("state", "IN").containsEntry("kind", "SHOP");
+        assertThat(clientIdIn(accessToken(now))).isEqualTo(next);
+        assertThat(jdbc.queryForObject("SELECT name FROM clients WHERE id = ?", String.class, next))
+                .isEqualTo("Demo Supermarket");
+    }
+
+    @Test
+    void eachKindKeepsItsOwnReadyDemosAndAWaitingVisitorsKindIsMadeFirst() {
+        // Two restaurants ready, no shop: the shop is made next.
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        clearInvocations(maker);
+        service.fillIfNeeded();
+        verify(maker).fillOne(VisitorDemoKind.SHOP);
+
+        // All three ready: nothing to make.
+        maker.makeEmpty(VisitorDemoKind.SHOP);
+        clearInvocations(maker);
+        service.fillIfNeeded();
+        verify(maker, org.mockito.Mockito.never()).fillOne(any());
+
+        // A shop visitor takes the shop and a second one waits: a shop before the restaurant a visitor took.
+        startKind(browserKey(), "SHOP");
+        startKind(browserKey(), "RESTAURANT");
+        clearInvocations(maker);
+        startKind(browserKey(), "SHOP");
+        verify(maker, org.mockito.Mockito.atLeastOnce()).fillOne(VisitorDemoKind.SHOP);
+        verify(maker, org.mockito.Mockito.never()).fillOne(VisitorDemoKind.RESTAURANT);
+    }
+
+    @Test
+    void theShopsPeopleAreOfferedInTheShop() {
+        maker.makeEmpty(VisitorDemoKind.SHOP);
+        String owner = accessToken(startKind(browserKey(), "SHOP"));
+        addStaff(owner, "chidi.eze", "Chidi", "Eze", "Storekeeper");
+        addStaff(owner, "funmi.adebayo", "Funmi", "Adebayo", "Branch manager");
+        addStaff(owner, "ngozi.obi", "Ngozi", "Obi", "Cashier");
+        assertThat(people(owner, HttpStatus.OK)).extracting(person -> person.get("role"))
+                .containsExactly("Owner", "Storekeeper", "Branch manager", "Cashier");
+    }
+
+    /** The slow one for the shop: a real fill, with what a prospect should find in it. */
+    @Test
+    void aFilledShopHasItsBranchesPeopleAndHistoryAndIsDeletedWithEverythingItMade() {
+        long startedAt = System.nanoTime();
+        UUID demo = maker.make(VisitorDemoKind.SHOP);
+        long seconds = (System.nanoTime() - startedAt) / 1_000_000_000L;
+        org.slf4j.LoggerFactory.getLogger(getClass()).info("Shop fill took {} s", seconds);
+        assertThat(demo).isNotNull();
+        String id = "'" + demo + "'";
+        assertThat(jdbc.queryForObject("SELECT state FROM visitor_demos WHERE client_id = ?", String.class, demo))
+                .isEqualTo("READY");
+        assertThat(jdbc.queryForList("SELECT name FROM branches WHERE client_id = ? ORDER BY name", String.class, demo))
+                .containsExactly("Surulere", "Yaba");
+        assertThat(jdbc.queryForList("""
+                SELECT b.name || ': ' || a.name FROM areas a JOIN branches b ON b.id = a.branch_id
+                WHERE a.client_id = ? AND a.sells ORDER BY 1
+                """, String.class, demo)).containsExactly("Surulere: Shop floor", "Yaba: Shop floor");
+        assertThat(count("SELECT count(*) FROM products WHERE client_id = " + id)).isEqualTo(DemoShopCatalogSize.ITEMS);
+        assertThat(count("SELECT count(*) FROM sales WHERE client_id = " + id)).isGreaterThan(300);
+        assertThat(count("SELECT count(*) FROM stock_transfers WHERE client_id = " + id)).isGreaterThan(15);
+        // One transfer still on the road to Yaba, three purchase orders, the shop floor's request.
+        assertThat(count("SELECT count(*) FROM stock_transfers WHERE client_id = " + id + " AND received_at IS NULL"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM expected_deliveries WHERE client_id = " + id)).isEqualTo(3);
+        // Nothing on a shelf below zero, anywhere.
+        assertThat(count("SELECT count(*) FROM branch_stock WHERE client_id = " + id + " AND quantity_on_hand < 0")).isZero();
+        assertThat(count("SELECT count(*) FROM area_stock WHERE client_id = " + id + " AND quantity_on_hand < 0")).isZero();
+        // A few low or out at Yaba, for Low stock to show - the ones held back, not the whole shop.
+        long lowAtYaba = count("""
+                SELECT count(*) FROM branch_stock s JOIN products p ON p.id = s.product_id JOIN branches b ON b.id = s.branch_id
+                WHERE s.client_id = %s AND b.name = 'Yaba' AND s.quantity_on_hand <= p.low_stock_threshold
+                """.formatted(id));
+        assertThat(lowAtYaba).isBetween(4L, 8L);
+        assertThat(count("""
+                SELECT count(*) FROM branch_stock s JOIN products p ON p.id = s.product_id JOIN branches b ON b.id = s.branch_id
+                WHERE s.client_id = %s AND b.name = 'Surulere' AND s.quantity_on_hand <= p.low_stock_threshold
+                """.formatted(id))).isLessThanOrEqualTo(2);
+        // The cashier works the Surulere shop floor only, so the till opens there.
+        assertThat(jdbc.queryForList("""
+                SELECT a.name FROM user_areas ua JOIN areas a ON a.id = ua.area_id JOIN users u ON u.id = ua.user_id
+                WHERE u.client_id = ? AND u.username = 'ngozi.obi'
+                """, String.class, demo)).containsExactly("Shop floor");
+        assertThat(jdbc.queryForObject("SELECT starts_in_quick FROM users WHERE client_id = ? AND username = 'ngozi.obi'",
+                Boolean.class, demo)).isTrue();
+        List<UUID> people = jdbc.queryForList("SELECT id FROM users WHERE client_id = ?", UUID.class, demo);
+        assertThat(people).hasSize(4);
+
+        Map<String, Object> in = startKind(browserKey(), "SHOP");
+        assertThat(people(accessToken(in), HttpStatus.OK)).extracting(person -> person.get("where"))
+                .containsExactly("All branches", "Surulere", "Yaba", "Surulere");
+        restTemplate.exchange("/api/demo/end", HttpMethod.POST, new HttpEntity<>(null, bearer(accessToken(in))), Map.class);
+        service.tick();
+        assertNothingLeft(demo, people);
+    }
+
+    /** The shop's product count, kept in one place for the slow test. */
+    private static final class DemoShopCatalogSize {
+        static final long ITEMS = com.procurepal_services.stock_bridge_api.demo.DemoShopCatalog.ITEMS.size();
+    }
+
+    /** A visitor of their own, from their own address: these tests open more demos than one address may. */
+    private Map<String, Object> startKind(String browser, String kind) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Forwarded-For", "198.51.100." + (1 + Math.floorMod(browser.hashCode(), 250)));
+        ResponseEntity<Map> response = restTemplate.exchange("/api/public/demo/start", HttpMethod.POST,
+                new HttpEntity<>(new VisitorDemoController.StartRequest(browser, "token", kind), headers), Map.class);
+        assertThat(response.getStatusCode()).as(String.valueOf(response.getBody())).isEqualTo(HttpStatus.OK);
+        return response.getBody();
     }
 
     @Test
     void aVisitorTriesTheAppAsEachOfTheirDemosPeopleAndBack() {
-        maker.makeEmpty();
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String owner = accessToken(start(browserKey(), "token", HttpStatus.OK));
         UUID ownerId = userIdIn(owner);
         UUID waiter = addStaff(owner, "tunde.bello", "Tunde", "Bello", "Waiter");
@@ -311,8 +450,8 @@ class VisitorDemoIntegrationTest {
         assertThat(switchTo(real, userIdIn(real)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
         // Another visitor's demo: its people can't be reached from mine.
-        maker.makeEmpty();
-        maker.makeEmpty();
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String mine = accessToken(start(browserKey(), "token", HttpStatus.OK));
         String theirs = accessToken(start(browserKey(), "token", HttpStatus.OK));
         UUID theirWaiter = addStaff(theirs, "tunde.bello", "Tunde", "Bello", "Waiter");
@@ -326,7 +465,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void signingUpFromTheDemoDeletesItAndMarksTheNewCompany() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String browser = browserKey();
         start(browser, "token", HttpStatus.OK);
         List<UUID> people = jdbc.queryForList("SELECT id FROM users WHERE client_id = ?", UUID.class, demo);
@@ -360,7 +499,7 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void superAdminSetsTheTimeAndVisitorDemosStayOutOfTheCompanyList() {
-        UUID demo = maker.makeEmpty();
+        UUID demo = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
         String token = superAdminToken();
 
         ResponseEntity<ApiError> tooShort = restTemplate.exchange("/api/superadmin/visitor-demos/settings", HttpMethod.PUT,
@@ -382,7 +521,7 @@ class VisitorDemoIntegrationTest {
     /** The slow one: a real fill (minutes), then deleting it leaves no row anywhere. */
     @Test
     void aFilledDemoIsDeletedWithEverythingItMade() {
-        UUID demo = maker.make();
+        UUID demo = maker.make(VisitorDemoKind.RESTAURANT);
         assertThat(demo).isNotNull();
         assertThat(jdbc.queryForObject("SELECT state FROM visitor_demos WHERE client_id = ?", String.class, demo))
                 .isEqualTo("READY");
