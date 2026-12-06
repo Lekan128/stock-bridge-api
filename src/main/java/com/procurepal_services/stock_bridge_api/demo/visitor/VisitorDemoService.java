@@ -81,16 +81,17 @@ public class VisitorDemoService {
      * @param progress       what the fill is doing, when WAITING
      * @param busy           every demo is taken, when WAITING
      * @param endedHow       VISITOR, IDLE, DAY..., when ENDED
+     * @param kind           RESTAURANT or SHOP (version 4), when WAITING or IN
      */
     public record DemoState(String state, TenantLoginResponse session, Integer idleMinutes, Integer position,
-            Integer readyInMinutes, String progress, Boolean busy, String endedHow) {
+            Integer readyInMinutes, String progress, Boolean busy, String endedHow, String kind) {
 
         static DemoState none() {
-            return new DemoState("NONE", null, null, null, null, null, null, null);
+            return new DemoState("NONE", null, null, null, null, null, null, null, null);
         }
 
         static DemoState ended(String how) {
-            return new DemoState("ENDED", null, null, null, null, null, null, how);
+            return new DemoState("ENDED", null, null, null, null, null, null, how, null);
         }
     }
 
@@ -114,8 +115,11 @@ public class VisitorDemoService {
 
     // ------------------------------------------------------------------------------------------ the visitor
 
-    /** "Try the demo": the browser's own demo if it has one, otherwise a new one (after the Turnstile check). */
-    public DemoState start(String browserKey, String turnstileToken, String ip) {
+    /**
+     * "Try the demo": the browser's own demo if it has one, whatever kind it is, otherwise a new one of the kind chosen
+     * (after the Turnstile check).
+     */
+    public DemoState start(String browserKey, String turnstileToken, String ip, VisitorDemoKind kind) {
         String browser = hash(requireBrowserKey(browserKey));
         String address = hash(ip == null ? "" : ip);
         Map<String, Object> live = liveVisit(browser);
@@ -153,8 +157,8 @@ public class VisitorDemoService {
         }
         try {
             jdbc.update("""
-                    INSERT INTO demo_visits (browser_key_hash, ip_hash, state) VALUES (:browser, :ip, 'WAITING')
-                    """, new MapSqlParameterSource("browser", browser).addValue("ip", address));
+                    INSERT INTO demo_visits (browser_key_hash, ip_hash, state, kind) VALUES (:browser, :ip, 'WAITING', :kind)
+                    """, new MapSqlParameterSource("browser", browser).addValue("ip", address).addValue("kind", kind.name()));
         } catch (DuplicateKeyException e) {
             // The same browser asked twice at once: the other request made the visit.
         }
@@ -162,7 +166,7 @@ public class VisitorDemoService {
         if (visit == null) {
             return DemoState.none();
         }
-        log.info("Visitor demo asked for (visit {})", visit.get("id"));
+        log.info("Visitor demo asked for (visit {}, {})", visit.get("id"), kind);
         DemoState state = follow(visit);
         fillIfNeeded();
         return state;
@@ -277,11 +281,12 @@ public class VisitorDemoService {
     private DemoState follow(Map<String, Object> visit) {
         UUID visitId = (UUID) visit.get("id");
         String state = (String) visit.get("state");
+        VisitorDemoKind kind = VisitorDemoKind.from((String) visit.get("kind"));
         if ("WAITING".equals(state)) {
             jdbc.update("UPDATE demo_visits SET last_poll_at = now() WHERE id = :id", new MapSqlParameterSource("id", visitId));
-            UUID claimed = transactions.execute(tx -> claim(visitId, (OffsetDateTime) visit.get("requested_at")));
+            UUID claimed = transactions.execute(tx -> claim(visitId, (OffsetDateTime) visit.get("requested_at"), kind));
             if (claimed == null) {
-                return waiting(visitId, (OffsetDateTime) visit.get("requested_at"));
+                return waiting((OffsetDateTime) visit.get("requested_at"), kind);
             }
             log.info("Visitor demo {} handed to visit {}", claimed, visitId);
             fillIfNeeded();
@@ -297,22 +302,21 @@ public class VisitorDemoService {
         return signedIn(clientId);
     }
 
-    /** The oldest ready demo, for this visit - unless someone who asked earlier is still waiting for one. */
-    private UUID claim(UUID visitId, OffsetDateTime requestedAt) {
-        Long ahead = jdbc.queryForObject("""
-                SELECT count(*) FROM demo_visits
-                WHERE state = 'WAITING' AND requested_at < :requestedAt AND last_poll_at > now() - make_interval(secs => :still)
-                """, new MapSqlParameterSource("requestedAt", requestedAt)
-                .addValue("still", STILL_WAITING.toSeconds()), Long.class);
-        if (ahead != null && ahead > 0) {
+    /**
+     * The oldest ready demo of the kind chosen, for this visit - unless someone who asked earlier for the same kind is
+     * still waiting for one.
+     */
+    private UUID claim(UUID visitId, OffsetDateTime requestedAt, VisitorDemoKind kind) {
+        if (ahead(requestedAt, kind) > 0) {
             return null;
         }
         UUID clientId = jdbc.query("""
                 UPDATE visitor_demos SET state = 'IN_USE', claimed_at = now(), last_seen_at = now(), visit_id = :visitId
-                WHERE client_id = (SELECT client_id FROM visitor_demos WHERE state = 'READY'
+                WHERE client_id = (SELECT client_id FROM visitor_demos WHERE state = 'READY' AND kind = :kind
                                    ORDER BY ready_at LIMIT 1 FOR UPDATE SKIP LOCKED)
                 RETURNING client_id
-                """, new MapSqlParameterSource("visitId", visitId), (rs, n) -> rs.getObject(1, UUID.class))
+                """, new MapSqlParameterSource("visitId", visitId).addValue("kind", kind.name()),
+                (rs, n) -> rs.getObject(1, UUID.class))
                 .stream().findFirst().orElse(null);
         if (clientId != null) {
             jdbc.update("""
@@ -322,29 +326,41 @@ public class VisitorDemoService {
         return clientId;
     }
 
-    private DemoState waiting(UUID visitId, OffsetDateTime requestedAt) {
+    /** Visitors who asked for the same kind earlier and are still on the waiting page. */
+    private long ahead(OffsetDateTime requestedAt, VisitorDemoKind kind) {
         Long ahead = jdbc.queryForObject("""
                 SELECT count(*) FROM demo_visits
-                WHERE state = 'WAITING' AND requested_at < :requestedAt AND last_poll_at > now() - make_interval(secs => :still)
-                """, new MapSqlParameterSource("requestedAt", requestedAt)
+                WHERE state = 'WAITING' AND kind = :kind AND requested_at < :requestedAt
+                  AND last_poll_at > now() - make_interval(secs => :still)
+                """, new MapSqlParameterSource("requestedAt", requestedAt).addValue("kind", kind.name())
                 .addValue("still", STILL_WAITING.toSeconds()), Long.class);
-        int position = (ahead == null ? 0 : ahead.intValue()) + 1;
-        Long total = jdbc.queryForObject("SELECT count(*) FROM visitor_demos", Map.of(), Long.class);
-        boolean busy = total != null && total >= properties.maxTotal();
-        int fillMinutes = averageFillMinutes();
-        // The fill under way counts for what's left of it; each visitor ahead needs one more.
-        OffsetDateTime started = maker.fillStartedAt();
-        double done = started == null ? 0 : Duration.between(started, OffsetDateTime.now()).toSeconds() / 60.0;
-        int readyIn = (int) Math.max(1, Math.ceil(fillMinutes * position - done));
-        return new DemoState("WAITING", null, null, position, busy ? null : readyIn, maker.step(), busy, null);
+        return ahead == null ? 0 : ahead;
     }
 
-    /** How long the last few fills took here; a first guess before any. */
-    private int averageFillMinutes() {
+    private DemoState waiting(OffsetDateTime requestedAt, VisitorDemoKind kind) {
+        int position = (int) ahead(requestedAt, kind) + 1;
+        Long total = jdbc.queryForObject("SELECT count(*) FROM visitor_demos", Map.of(), Long.class);
+        boolean busy = total != null && total >= properties.maxTotal();
+        int fillMinutes = averageFillMinutes(kind);
+        // The fill under way counts for what's left of it: towards this visitor when it is their kind, before them
+        // when it is the other kind. Each visitor ahead needs one more.
+        OffsetDateTime started = maker.fillStartedAt();
+        VisitorDemoKind filling = maker.fillingKind();
+        double done = started == null ? 0 : Duration.between(started, OffsetDateTime.now()).toSeconds() / 60.0;
+        double offset = filling == null || started == null ? 0
+                : filling == kind ? -done : Math.max(0, averageFillMinutes(filling) - done);
+        int readyIn = (int) Math.max(1, Math.ceil(fillMinutes * position + offset));
+        return new DemoState("WAITING", null, null, position, busy ? null : readyIn,
+                filling == kind ? maker.step() : null, busy, null, kind.name());
+    }
+
+    /** How long the last few fills of that kind took here; a first guess before any. */
+    private int averageFillMinutes(VisitorDemoKind kind) {
         Double seconds = jdbc.queryForObject("""
                 SELECT avg(extract(epoch FROM ready_at - created_at)) FROM (
-                    SELECT ready_at, created_at FROM visitor_demos WHERE ready_at IS NOT NULL ORDER BY ready_at DESC LIMIT 5) t
-                """, Map.of(), Double.class);
+                    SELECT ready_at, created_at FROM visitor_demos WHERE ready_at IS NOT NULL AND kind = :kind
+                    ORDER BY ready_at DESC LIMIT 5) t
+                """, new MapSqlParameterSource("kind", kind.name()), Double.class);
         return seconds == null ? FIRST_FILL_MINUTES : (int) Math.max(1, Math.ceil(seconds / 60));
     }
 
@@ -354,15 +370,18 @@ public class VisitorDemoService {
             User owner = userRepository.findFirstByClientIdAndRootTrue(clientId).orElseThrow();
             return authService.issueLoginResponse(owner, client);
         });
-        return new DemoState("IN", session, idleMinutes(), null, null, null, null, null);
+        String kind = jdbc.queryForObject("SELECT kind FROM visitor_demos WHERE client_id = :clientId",
+                new MapSqlParameterSource("clientId", clientId), String.class);
+        return new DemoState("IN", session, idleMinutes(), null, null, null, null, null, kind);
     }
 
     private Map<String, Object> liveVisit(String browser) {
         return jdbc.query("""
-                SELECT id, state, requested_at, client_id, ended_how FROM demo_visits
+                SELECT id, state, requested_at, client_id, ended_how, kind FROM demo_visits
                 WHERE browser_key_hash = :browser AND state <> 'ENDED'
                 """, new MapSqlParameterSource("browser", browser), (rs, n) -> {
                     Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("kind", rs.getString("kind"));
                     row.put("id", rs.getObject("id", UUID.class));
                     row.put("state", rs.getString("state"));
                     row.put("requested_at", rs.getObject("requested_at", OffsetDateTime.class));
@@ -454,13 +473,14 @@ public class VisitorDemoService {
                 WITH gone AS (
                     DELETE FROM demo_visits
                     WHERE state = 'ENDED' AND ended_at < now() - make_interval(secs => :keep)
-                    RETURNING requested_at, started_at, ended_at, ended_how
+                    RETURNING requested_at, started_at, ended_at, ended_how, kind
                 )
-                INSERT INTO visitor_demo_daily AS d (day, asked, opened, waited, left_waiting, ended_by_visitor,
-                                                     ended_idle, ended_day, signed_up, demo_minutes)
+                INSERT INTO visitor_demo_daily AS d (day, asked, opened, opened_shop, waited, left_waiting,
+                                                     ended_by_visitor, ended_idle, ended_day, signed_up, demo_minutes)
                 SELECT (requested_at AT TIME ZONE 'Africa/Lagos')::date,
                        count(*),
                        count(started_at),
+                       count(started_at) FILTER (WHERE kind = 'SHOP'),
                        count(*) FILTER (WHERE started_at > requested_at + interval '30 seconds'),
                        count(*) FILTER (WHERE ended_how = 'LEFT'),
                        count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'VISITOR'),
@@ -474,6 +494,7 @@ public class VisitorDemoService {
                 ON CONFLICT (day) DO UPDATE SET
                     asked = d.asked + excluded.asked,
                     opened = d.opened + excluded.opened,
+                    opened_shop = d.opened_shop + excluded.opened_shop,
                     waited = d.waited + excluded.waited,
                     left_waiting = d.left_waiting + excluded.left_waiting,
                     ended_by_visitor = d.ended_by_visitor + excluded.ended_by_visitor,
@@ -487,23 +508,52 @@ public class VisitorDemoService {
         }
     }
 
-    /** Starts a fill when fewer are ready (or on the way) than wanted - more when visitors are waiting - and the cap allows. */
+    /**
+     * Starts a fill when fewer of a kind are ready (or on the way) than wanted - more when visitors are waiting for that
+     * kind - and the cap allows. One fill at a time, so a kind someone is waiting for goes first (the longest wait
+     * first), then the restaurant, then the shop.
+     */
     void fillIfNeeded() {
         if (!available() || maker.busy()) {
             return;
         }
-        Map<String, Object> counts = jdbc.queryForMap("""
-                SELECT count(*) AS total,
-                       count(*) FILTER (WHERE state IN ('READY', 'FILLING')) AS coming,
-                       (SELECT count(*) FROM demo_visits WHERE state = 'WAITING'
-                          AND last_poll_at > now() - make_interval(secs => :gone)) AS waiting
-                FROM visitor_demos
-                """, new MapSqlParameterSource("gone", WAITING_GONE_AFTER.toSeconds()));
-        long total = ((Number) counts.get("total")).longValue();
-        long coming = ((Number) counts.get("coming")).longValue();
-        long waiting = ((Number) counts.get("waiting")).longValue();
-        if (total < properties.maxTotal() && coming < properties.ready() + waiting) {
-            maker.fillOne();
+        Long total = jdbc.queryForObject("SELECT count(*) FROM visitor_demos", Map.of(), Long.class);
+        if (total != null && total >= properties.maxTotal()) {
+            return;
+        }
+        Map<VisitorDemoKind, Long> coming = new java.util.EnumMap<>(VisitorDemoKind.class);
+        jdbc.query("""
+                SELECT kind, count(*) FROM visitor_demos WHERE state IN ('READY', 'FILLING') GROUP BY kind
+                """, Map.of(), rs -> {
+            coming.put(VisitorDemoKind.from(rs.getString(1)), rs.getLong(2));
+        });
+        Map<VisitorDemoKind, Long> waiting = new java.util.EnumMap<>(VisitorDemoKind.class);
+        Map<VisitorDemoKind, OffsetDateTime> longest = new java.util.EnumMap<>(VisitorDemoKind.class);
+        jdbc.query("""
+                SELECT kind, count(*), min(requested_at) FROM demo_visits
+                WHERE state = 'WAITING' AND last_poll_at > now() - make_interval(secs => :gone) GROUP BY kind
+                """, new MapSqlParameterSource("gone", WAITING_GONE_AFTER.toSeconds()), rs -> {
+            VisitorDemoKind kind = VisitorDemoKind.from(rs.getString(1));
+            waiting.put(kind, rs.getLong(2));
+            longest.put(kind, rs.getObject(3, OffsetDateTime.class));
+        });
+        VisitorDemoKind next = null;
+        for (VisitorDemoKind kind : VisitorDemoKind.values()) {
+            boolean someoneWillWait = waiting.getOrDefault(kind, 0L) > coming.getOrDefault(kind, 0L);
+            if (someoneWillWait && (next == null || longest.get(kind).isBefore(longest.get(next)))) {
+                next = kind;
+            }
+        }
+        if (next == null) {
+            for (VisitorDemoKind kind : VisitorDemoKind.values()) {
+                if (coming.getOrDefault(kind, 0L) < properties.readyFor(kind) + waiting.getOrDefault(kind, 0L)) {
+                    next = kind;
+                    break;
+                }
+            }
+        }
+        if (next != null) {
+            maker.fillOne(next);
         }
     }
 
@@ -583,8 +633,8 @@ public class VisitorDemoService {
     }
 
     /** The Visitor demos panel. */
-    public record Summary(boolean available, String unavailableReason, int idleMinutes, int ready, int maxTotal,
-            long readyNow, long filling, long inUse, long ending, long waiting, long startedToday, long endedToday,
+    public record Summary(boolean available, String unavailableReason, int idleMinutes, int ready, int shopReady,
+            int maxTotal, long readyNow, long readyShops, long filling, long inUse, long ending, long waiting, long startedToday, long endedToday,
             Integer averageMinutesToday, Month last30Days, String fillStep, List<Change> changes) {
     }
 
@@ -592,7 +642,8 @@ public class VisitorDemoService {
      * The last 30 days, visit records deleted or not. signedUp: demos that ended with the visitor making their own
      * company. averageMinutes is over the demos that have ended.
      */
-    public record Month(long opened, long waited, long leftWaiting, long signedUp, Integer averageMinutes) {
+    public record Month(long opened, long openedShop, long waited, long leftWaiting, long signedUp,
+            Integer averageMinutes) {
     }
 
     public record Change(int oldMinutes, int newMinutes, String by, OffsetDateTime at) {
@@ -601,6 +652,7 @@ public class VisitorDemoService {
     public Summary summary() {
         Map<String, Object> demos = jdbc.queryForMap("""
                 SELECT count(*) FILTER (WHERE state = 'READY') AS ready,
+                       count(*) FILTER (WHERE state = 'READY' AND kind = 'SHOP') AS ready_shops,
                        count(*) FILTER (WHERE state = 'FILLING') AS filling,
                        count(*) FILTER (WHERE state = 'IN_USE') AS in_use,
                        count(*) FILTER (WHERE state = 'ENDING') AS ending
@@ -618,15 +670,17 @@ public class VisitorDemoService {
                 """, Map.of());
         // The last 30 days: the days already counted, plus the visits not yet counted (the last day or so).
         Map<String, Object> month = jdbc.queryForMap("""
-                SELECT sum(opened) AS opened, sum(waited) AS waited, sum(left_waiting) AS left_waiting,
-                       sum(signed_up) AS signed_up, sum(demo_minutes) AS minutes, sum(ended) AS ended
+                SELECT sum(opened) AS opened, sum(opened_shop) AS opened_shop, sum(waited) AS waited,
+                       sum(left_waiting) AS left_waiting, sum(signed_up) AS signed_up, sum(demo_minutes) AS minutes,
+                       sum(ended) AS ended
                 FROM (
-                    SELECT opened, waited, left_waiting, signed_up, demo_minutes,
+                    SELECT opened, opened_shop, waited, left_waiting, signed_up, demo_minutes,
                            ended_by_visitor + ended_idle + ended_day + signed_up AS ended
                     FROM visitor_demo_daily
                     WHERE day > (now() AT TIME ZONE 'Africa/Lagos')::date - 30
                     UNION ALL
                     SELECT count(started_at),
+                           count(started_at) FILTER (WHERE kind = 'SHOP'),
                            count(*) FILTER (WHERE started_at > requested_at + interval '30 seconds'),
                            count(*) FILTER (WHERE ended_how = 'LEFT'),
                            count(*) FILTER (WHERE started_at IS NOT NULL AND ended_how = 'SIGNED_UP'),
@@ -639,7 +693,7 @@ public class VisitorDemoService {
                 ) counted
                 """, Map.of());
         long monthEnded = num(month, "ended");
-        Month last30 = new Month(num(month, "opened"), num(month, "waited"), num(month, "left_waiting"),
+        Month last30 = new Month(num(month, "opened"), num(month, "opened_shop"), num(month, "waited"), num(month, "left_waiting"),
                 num(month, "signed_up"),
                 monthEnded == 0 ? null : (int) Math.round((double) num(month, "minutes") / monthEnded));
         List<Change> changes = jdbc.query("""
@@ -649,7 +703,8 @@ public class VisitorDemoService {
                 rs.getObject(4, OffsetDateTime.class)));
         Number average = (Number) visits.get("average");
         return new Summary(available(), properties.whyUnavailable(), idleMinutes(), properties.ready(),
-                properties.maxTotal(), num(demos, "ready"), num(demos, "filling"), num(demos, "in_use"),
+                properties.shopReady(), properties.maxTotal(), num(demos, "ready"), num(demos, "ready_shops"),
+                num(demos, "filling"), num(demos, "in_use"),
                 num(demos, "ending"), num(visits, "waiting"), num(visits, "started"), num(visits, "ended"),
                 average == null ? null : average.intValue(), last30, maker.step(), changes);
     }

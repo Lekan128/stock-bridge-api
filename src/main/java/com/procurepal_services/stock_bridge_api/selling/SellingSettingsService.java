@@ -144,6 +144,19 @@ public class SellingSettingsService {
                 "Demo company reset");
     }
 
+    /**
+     * The same for a visitor's demo shop (TRY_THE_DEMO_PLAN.md, version 4): selling on, and the shop sells its stock as
+     * it is - nothing is made here, so "Sell things you make" stays off.
+     */
+    @Transactional
+    public void turnOnForDemoShop(UUID clientId) {
+        Client client = clientRepository.findById(clientId).orElseThrow(ClientNotFoundException::new);
+        apply(client, true, SettingChangeSource.SUPPORT, null, ChangedByKind.SUPER_ADMIN, "demo shop",
+                "Demo shop made");
+        client.setStockUse(StockUse.SELL);
+        clientRepository.save(client);
+    }
+
     /** The owner turning "Sell things you make" on or off (V90). Needs selling on to turn it on. */
     @Transactional
     public SellingSettingsResponse updateMadeHere(boolean on, UUID actingUserId) {

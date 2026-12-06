@@ -56,6 +56,7 @@ app:
     visitor:
       enabled: ${VISITOR_DEMOS_ENABLED:false}
       ready: ${VISITOR_DEMOS_READY:2}
+      shop-ready: ${VISITOR_DEMOS_SHOP_READY:1}
       max-total: ${VISITOR_DEMOS_MAX_TOTAL:20}
       max-age: ${VISITOR_DEMOS_MAX_AGE:24h}
       ip-open-limit: ${VISITOR_DEMOS_IP_OPEN_LIMIT:2}
