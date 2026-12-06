@@ -88,6 +88,13 @@ public class SecurityConfig {
         // check, the handler looks up by it alone and can touch only that supplier's reply; limited per
         // address. See PublicPriceRequestController.
         "/api/public/price-requests/**",
+        // Try the demo (TRY_THE_DEMO_PLAN.md): a visitor with no account asks for a demo of their own, and the
+        // landing page asks whether to show the button. Same HAZARD as the rest of this list (no principal, tenant
+        // filter off); VisitorDemoService names what it reads in every query. A new demo needs a Cloudflare
+        // Turnstile check and is limited per address and in all; the browser's random key finds only its own.
+        "/api/public/demo",
+        "/api/public/demo/start",
+        "/api/public/demo/status",
         "/api/superadmin/auth/login",
         "/api/superadmin/auth/refresh",
         "/actuator/health",

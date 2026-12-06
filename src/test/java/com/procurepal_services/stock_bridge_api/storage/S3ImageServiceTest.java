@@ -1,5 +1,9 @@
 package com.procurepal_services.stock_bridge_api.storage;
 
+import com.procurepal_services.stock_bridge_api.repository.ClientRepository;
+import static org.mockito.Mockito.when;
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -33,10 +37,12 @@ class S3ImageServiceTest {
             new AwsProperties(null, new AwsProperties.S3(null, null), null, null, null, null);
 
     private S3Client s3Client;
+    private ClientRepository clients;
 
     @BeforeEach
     void setUp() {
         s3Client = mock(S3Client.class);
+        clients = mock(ClientRepository.class);
         TenantContext.set(UUID.randomUUID());
     }
 
@@ -47,7 +53,7 @@ class S3ImageServiceTest {
 
     @Test
     void successfulUploadReturnsUrlAndCallsS3() {
-        S3ImageService service = new S3ImageService(CONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
 
         UploadResult result = service.uploadProductImage(file);
@@ -61,7 +67,7 @@ class S3ImageServiceTest {
     void uploadedKeyIsNamespacedByPrefixAndTenant() {
         UUID tenantId = UUID.randomUUID();
         TenantContext.set(tenantId);
-        S3ImageService service = new S3ImageService(CONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
 
         service.uploadProductImage(file);
@@ -84,7 +90,7 @@ class S3ImageServiceTest {
                 new AwsProperties(
                         "us-east-1", new AwsProperties.S3("test-bucket", "  "), "AKIAEXAMPLE", "secret", null,
                         null),
-                s3Client);
+                s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
 
         service.uploadProductImage(file);
@@ -103,7 +109,7 @@ class S3ImageServiceTest {
                 new AwsProperties(
                         "us-east-1", new AwsProperties.S3("test-bucket", "/staging/"), "AKIAEXAMPLE", "secret",
                         null, null),
-                s3Client);
+                s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
 
         service.uploadProductImage(file);
@@ -115,7 +121,7 @@ class S3ImageServiceTest {
 
     @Test
     void unconfiguredReturnsFailureWithoutCallingS3() {
-        S3ImageService service = new S3ImageService(UNCONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(UNCONFIGURED, s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
 
         UploadResult result = service.uploadProductImage(file);
@@ -127,7 +133,7 @@ class S3ImageServiceTest {
 
     @Test
     void rejectsDisallowedFileType() {
-        S3ImageService service = new S3ImageService(CONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
         MockMultipartFile file =
                 new MockMultipartFile("image", "payload.exe", "application/octet-stream", new byte[] {1, 2, 3});
 
@@ -140,7 +146,7 @@ class S3ImageServiceTest {
 
     @Test
     void rejectsOversizedFile() {
-        S3ImageService service = new S3ImageService(CONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
         byte[] oversized = new byte[6 * 1024 * 1024];
         MockMultipartFile file = new MockMultipartFile("image", "big.png", "image/png", oversized);
 
@@ -153,7 +159,7 @@ class S3ImageServiceTest {
 
     @Test
     void sdkFailureIsCaughtAndReturnedAsFailure() {
-        S3ImageService service = new S3ImageService(CONFIGURED, s3Client);
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
         MockMultipartFile file = new MockMultipartFile("image", "photo.png", "image/png", new byte[] {1, 2, 3});
         when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenThrow(SdkClientException.create("connection refused"));
@@ -162,5 +168,33 @@ class S3ImageServiceTest {
 
         assertThat(result.success()).isFalse();
         assertThat(result.failureReason()).contains("connection refused");
+    }
+
+    /** A visitor demo's uploads go in its own folder under demo/visitors/, deleted with the demo (TRY_THE_DEMO_PLAN.md). */
+    @Test
+    void aVisitorDemosUploadsGoUnderItsDemoFolder() {
+        UUID tenantId = UUID.randomUUID();
+        TenantContext.set(tenantId);
+        when(clients.findVisitorDemoFlagById(tenantId)).thenReturn(Optional.of(true));
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
+        MockMultipartFile file = new MockMultipartFile("image", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
+
+        service.uploadProductImage(file);
+
+        ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(request.capture(), any(RequestBody.class));
+        assertThat(request.getValue().key()).startsWith("staging/demo/visitors/" + tenantId + "/products/");
+    }
+
+    @Test
+    void samplePicturesShareOneDemoFolder() {
+        S3ImageService service = new S3ImageService(CONFIGURED, s3Client, clients);
+
+        UploadResult result = service.uploadSampleImage("rice.jpg", new byte[] {1}, "image/jpeg");
+
+        assertThat(result.success()).isTrue();
+        ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(request.capture(), any(RequestBody.class));
+        assertThat(request.getValue().key()).isEqualTo("staging/demo/sample/rice.jpg");
     }
 }

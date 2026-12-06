@@ -156,6 +156,11 @@ public class Client {
     @Column(name = "sells_made_here", nullable = false)
     private boolean sellsMadeHere;
 
+    /** "Each branch can have its own prices" (V107, BRANCH_PRICES_PLAN.md). Off: one price at every branch. */
+    @Column(name = "branch_prices", nullable = false)
+    @Builder.Default
+    private boolean branchPrices = false;
+
     /** "Count cash at open and close" (V97): cashiers start and close each drawer. Off by default. */
     @Column(name = "counts_cash", nullable = false)
     @Builder.Default
@@ -181,6 +186,13 @@ public class Client {
      */
     @Column(name = "is_demo", nullable = false)
     private boolean demo;
+
+    /**
+     * A visitor's own demo from "Try the demo" (V110): always a demo too. Made, handed out and deleted by
+     * {@code VisitorDemoService}; never listed in SuperAdmin's companies.
+     */
+    @Column(name = "is_visitor_demo", nullable = false)
+    private boolean visitorDemo;
 
     /**
      * The answer to the first-week question "What happens to your stock?" (V49): USE, SELL or BOTH,

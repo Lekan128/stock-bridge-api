@@ -105,6 +105,8 @@ public enum UnitOfMeasure {
 
     // =========================================================== VOLUME ====
     MILLILITER("ML", "Milliliter (ml)", UnitOfMeasureCategory.VOLUME, UnitOfMeasureRole.BASE, "0.001"),
+    /** Spirits and wine are labelled in cl ("70cl", "75cl"); owner asked for it 2026-12-03. */
+    CENTILITER("CL", "Centiliter (cl)", UnitOfMeasureCategory.VOLUME, UnitOfMeasureRole.BASE, "0.01"),
     LITER("LITER", "Liter (L)", UnitOfMeasureCategory.VOLUME, UnitOfMeasureRole.BASE, "1"),
 
     // =========================================================== LENGTH ====

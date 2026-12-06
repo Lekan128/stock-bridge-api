@@ -1,7 +1,10 @@
 package com.procurepal_services.stock_bridge_api.storage;
 
+import com.procurepal_services.stock_bridge_api.repository.ClientRepository;
 import com.procurepal_services.stock_bridge_api.tenant.TenantContext;
 import jakarta.annotation.PostConstruct;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +13,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CommonPrefix;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 /**
  * Never lets an S3 problem propagate as an exception to a caller - every
@@ -28,8 +38,16 @@ public class S3ImageService {
             Set.of("image/jpeg", "image/png", "image/webp");
     private static final long MAX_FILE_SIZE_BYTES = 5L * 1024 * 1024;
 
+    /**
+     * Everything for demos lives under {@code demo/} (owner, 2026-12-03: "maybe we should even have a demo path
+     * in the images on s3"): the sample pictures every demo shares, and each visitor demo's own folder.
+     */
+    static final String SAMPLE_FOLDER = "demo/sample/";
+    static final String VISITOR_FOLDER = "demo/visitors/";
+
     private final AwsProperties awsProperties;
     private final S3Client s3Client;
+    private final ClientRepository clientRepository;
 
     @PostConstruct
     void logConfigurationStatus() {
@@ -58,15 +76,17 @@ public class S3ImageService {
     }
 
     /**
-     * A demo company's product picture (V86), at a fixed key per company and picture. SuperAdmin's
-     * "Reset demo" refills the same pictures every time, and a fixed key means each reset overwrites
-     * the last one's files rather than leaving another set behind in the bucket.
+     * A sample product picture every demo shares (TRY_THE_DEMO_PLAN.md), at {@code demo/sample/<name>}: one copy,
+     * however many demos are made and deleted. Writing it again writes the same bytes to the same key.
      */
-    public UploadResult uploadDemoImage(UUID clientId, String fileName, byte[] content, String contentType) {
+    public UploadResult uploadSampleImage(String fileName, byte[] content, String contentType) {
+        return put(normalizedKeyPrefix() + SAMPLE_FOLDER + fileName, content, contentType);
+    }
+
+    private UploadResult put(String key, byte[] content, String contentType) {
         if (!isConfigured()) {
             return UploadResult.failure("S3 is not configured");
         }
-        String key = normalizedKeyPrefix() + clientId + "/demo/" + fileName;
         try {
             s3Client.putObject(
                     PutObjectRequest.builder()
@@ -97,7 +117,7 @@ public class S3ImageService {
             return UploadResult.failure("No tenant context set");
         }
 
-        String key = buildObjectKey(tenantId, folder, file.getOriginalFilename());
+        String key = buildObjectKey(companyFolder(tenantId), folder, file.getOriginalFilename());
         try {
             s3Client.putObject(
                     PutObjectRequest.builder()
@@ -146,9 +166,77 @@ public class S3ImageService {
      * A blank prefix is allowed and simply writes at the root - that is the
      * unconfigured-but-working case, not an error.
      */
-    private String buildObjectKey(UUID tenantId, String folder, String originalFilename) {
-        return normalizedKeyPrefix() + tenantId + "/" + folder + "/" + UUID.randomUUID() + "-"
+    private String buildObjectKey(String companyFolder, String folder, String originalFilename) {
+        return normalizedKeyPrefix() + companyFolder + folder + "/" + UUID.randomUUID() + "-"
                 + sanitizeFilename(originalFilename);
+    }
+
+    /**
+     * Where a company's own uploads go: its id, or for a visitor demo {@code demo/visitors/<id>/}, the folder
+     * deleted with the demo ({@link #deleteVisitorFolder}).
+     */
+    private String companyFolder(UUID clientId) {
+        boolean visitorDemo = clientRepository.findVisitorDemoFlagById(clientId).orElse(false);
+        return (visitorDemo ? VISITOR_FOLDER : "") + clientId + "/";
+    }
+
+    /**
+     * Deletes everything a visitor demo uploaded. Safe to repeat; true when the folder is now empty (or there is
+     * no S3 to clean), false when S3 refused, so the caller tries again later.
+     */
+    public boolean deleteVisitorFolder(UUID clientId) {
+        if (!isConfigured()) {
+            return true;
+        }
+        String prefix = normalizedKeyPrefix() + VISITOR_FOLDER + clientId + "/";
+        try {
+            String token = null;
+            do {
+                ListObjectsV2Response page = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+                        .bucket(awsProperties.s3().bucketName()).prefix(prefix).continuationToken(token).build());
+                List<ObjectIdentifier> keys = page.contents().stream()
+                        .map(S3Object::key).map(key -> ObjectIdentifier.builder().key(key).build()).toList();
+                if (!keys.isEmpty()) {
+                    s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                            .bucket(awsProperties.s3().bucketName())
+                            .delete(Delete.builder().objects(keys).quiet(true).build()).build());
+                }
+                token = page.isTruncated() ? page.nextContinuationToken() : null;
+            } while (token != null);
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not empty visitor demo folder {}: {}", prefix, e.getMessage());
+            return false;
+        }
+    }
+
+    /** The companies that have a folder under {@code demo/visitors/}, for the sweep that finds leftovers. */
+    public List<UUID> visitorFolders() {
+        List<UUID> ids = new ArrayList<>();
+        if (!isConfigured()) {
+            return ids;
+        }
+        String prefix = normalizedKeyPrefix() + VISITOR_FOLDER;
+        try {
+            String token = null;
+            do {
+                ListObjectsV2Response page = s3Client.listObjectsV2(ListObjectsV2Request.builder()
+                        .bucket(awsProperties.s3().bucketName()).prefix(prefix).delimiter("/")
+                        .continuationToken(token).build());
+                for (CommonPrefix folder : page.commonPrefixes()) {
+                    String name = folder.prefix().substring(prefix.length()).replace("/", "");
+                    try {
+                        ids.add(UUID.fromString(name));
+                    } catch (IllegalArgumentException ignored) {
+                        // Not one of ours.
+                    }
+                }
+                token = page.isTruncated() ? page.nextContinuationToken() : null;
+            } while (token != null);
+        } catch (Exception e) {
+            log.warn("Could not list visitor demo folders: {}", e.getMessage());
+        }
+        return ids;
     }
 
     /** Blank, or exactly one trailing slash and no leading one, whatever was configured. */
