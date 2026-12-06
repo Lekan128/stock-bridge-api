@@ -366,7 +366,9 @@ public class DemoShopSeeder {
                 null,
                 null,
                 List.of(new CreateProductRequest.SupplierLink(
-                        suppliers.get(item.supplierKey()), null, item.packCost(), item.packUnit(), item.size())),
+                        // Per stock unit, as SupplierLink takes it - not per pack (see DemoSeeder).
+                        suppliers.get(item.supplierKey()), null,
+                        item.packCost().divide(item.size(), 2, java.math.RoundingMode.HALF_UP), item.packUnit(), item.size())),
                 null);
         return productManagementService.create(request.forAllBranches(), null, ownerId).id();
     }
@@ -388,6 +390,8 @@ public class DemoShopSeeder {
                     """, new MapSqlParameterSource(), String.class));
             codes.remove("SEND_PURCHASE_ORDER");
             codes.add("CREATE_PURCHASE_ORDER");
+            // Picking a supplier needs the supplier list; without it the order form has nobody to order from.
+            codes.add("VIEW_VENDORS");
             managerRole = roleManagementService.create(new CreateRoleRequest(MANAGER_ROLE,
                     "Runs one branch: receives its stock, sells, counts. Purchase orders wait for approval.", codes)).id();
         }

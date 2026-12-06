@@ -403,12 +403,15 @@ public class DemoSeeder {
 
     private UUID createProduct(Item item, Map<String, UUID> categories, Map<String, UUID> suppliers, UUID ownerId) {
         List<CreateProductRequest.SupplierLink> links = new ArrayList<>();
+        // The supplier's price is per stock unit (CreateProductRequest.SupplierLink): per pack here made every delivery
+        // look a pack-size times cheaper than "last time" on the review (found walking version 5, 2026-12-06).
         links.add(new CreateProductRequest.SupplierLink(
-                suppliers.get(item.supplierKey()), null, item.packCost(), item.packUnit(), item.packSize()));
+                suppliers.get(item.supplierKey()), null, item.unitCost(), item.packUnit(), item.packSize()));
         if (item.key().equals("rice")) {
             // A second supplier, a little cheaper: the product page shows both and who was cheaper.
             links.add(new CreateProductRequest.SupplierLink(
-                    suppliers.get("daleko-rice"), null, new BigDecimal("92000"), item.packUnit(), item.packSize()));
+                    suppliers.get("daleko-rice"), null,
+                    new BigDecimal("92000").divide(item.packSize(), 2, RoundingMode.HALF_UP), item.packUnit(), item.packSize()));
         }
         CreateProductRequest request = new CreateProductRequest(
                 item.name(),
@@ -706,6 +709,8 @@ public class DemoSeeder {
                     """, new MapSqlParameterSource(), String.class));
             codes.remove("SEND_PURCHASE_ORDER");
             codes.add("CREATE_PURCHASE_ORDER");
+            // Picking a supplier needs the supplier list; without it the order form has nobody to order from.
+            codes.add("VIEW_VENDORS");
             chefRole = roleManagementService.create(new CreateRoleRequest(CHEF_ROLE,
                     "Runs the kitchen. Makes purchase orders that wait for approval before they go.", codes)).id();
         }

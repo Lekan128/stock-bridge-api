@@ -31,6 +31,7 @@ public class VisitorDemoController {
 
     private final VisitorDemoService visitorDemoService;
     private final VisitorDemoPeople visitorDemoPeople;
+    private final VisitorDemoTour visitorDemoTour;
 
     /** {@code kind}: RESTAURANT or SHOP, the visitor's choice (version 4); absent is the restaurant. */
     public record StartRequest(String browserKey, String turnstileToken, String kind) {
@@ -76,6 +77,12 @@ public class VisitorDemoController {
     @GetMapping("/api/demo/people")
     public List<VisitorDemoPeople.Person> people(@AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         return visitorDemoPeople.people(principal.getClientId(), principal.getUserId());
+    }
+
+    /** "Things to try" (version 5): which of this person's tasks are done. Only inside the caller's own visitor demo. */
+    @GetMapping("/api/demo/tour")
+    public VisitorDemoTour.Tour tour(@AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return visitorDemoTour.tour(principal.getClientId(), principal.getUserId());
     }
 
     public record SwitchRequest(UUID userId) {

@@ -403,6 +403,17 @@ class VisitorDemoIntegrationTest {
         Map<String, Object> in = startKind(browserKey(), "SHOP");
         assertThat(people(accessToken(in), HttpStatus.OK)).extracting(person -> person.get("where"))
                 .containsExactly("All branches", "Surulere", "Yaba", "Surulere");
+        // Version 5: the owner's things to try, none done yet, each on something the fill left waiting.
+        List<Map<String, Object>> tasks = tourTasks(accessToken(in), HttpStatus.OK);
+        assertThat(tasks).extracting(task -> task.get("id"))
+                .containsExactly("shop.owner.approve", "shop.owner.sell", "shop.owner.send");
+        assertThat(tasks).extracting(task -> task.get("done")).containsOnly(false);
+        String approval = (String) tasks.get(0).get("ref");
+        assertThat(jdbc.queryForObject("SELECT approval FROM expected_deliveries WHERE id = ?::uuid", String.class, approval))
+                .isEqualTo("WAITING");
+        // Done as soon as the data says so, however it was done.
+        jdbc.update("UPDATE expected_deliveries SET approval = 'APPROVED' WHERE id = ?::uuid", approval);
+        assertThat(tourTasks(accessToken(in), HttpStatus.OK).get(0)).containsEntry("done", true);
         restTemplate.exchange("/api/demo/end", HttpMethod.POST, new HttpEntity<>(null, bearer(accessToken(in))), Map.class);
         service.tick();
         assertNothingLeft(demo, people);
@@ -443,6 +454,11 @@ class VisitorDemoIntegrationTest {
         String waiterToken = asWaiter.getBody().tokens().accessToken();
         assertThat(userIdIn(waiterToken)).isEqualTo(waiter);
         assertThat(people(waiterToken, HttpStatus.OK).get(1)).containsEntry("current", true);
+        // Each person has their own things to try (version 5).
+        assertThat(tourTasks(owner, HttpStatus.OK)).extracting(task -> task.get("id"))
+                .containsExactly("restaurant.owner.approve", "restaurant.owner.sell", "restaurant.owner.receive");
+        assertThat(tourTasks(waiterToken, HttpStatus.OK)).extracting(task -> task.get("id"))
+                .containsExactly("restaurant.tunde.send", "restaurant.tunde.pay");
 
         // Back to the owner, from the waiter.
         assertThat(userIdIn(switchTo(waiterToken, ownerId).getBody().tokens().accessToken())).isEqualTo(ownerId);
@@ -452,9 +468,10 @@ class VisitorDemoIntegrationTest {
 
     @Test
     void tryingItAsSomeoneIsOnlyForYourOwnDemoWhileItLasts() {
-        // A real company: nobody can sign in as someone else.
+        // A real company: nobody can sign in as someone else, and there are no things to try.
         String real = signup().tokens().accessToken();
         people(real, HttpStatus.FORBIDDEN);
+        tourTasks(real, HttpStatus.FORBIDDEN);
         assertThat(switchTo(real, userIdIn(real)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
         // Another visitor's demo: its people can't be reached from mine.
@@ -608,6 +625,15 @@ class VisitorDemoIntegrationTest {
                         first, last, null, null, job, null, null), bearer(ownerToken)), Map.class);
         assertThat(made.getStatusCode().is2xxSuccessful()).as(String.valueOf(made.getBody())).isTrue();
         return UUID.fromString((String) made.getBody().get("id"));
+    }
+
+    /** "Things to try" (version 5) for whoever the token is. */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> tourTasks(String accessToken, HttpStatus expected) {
+        ResponseEntity<Map> response = restTemplate.exchange("/api/demo/tour", HttpMethod.GET,
+                new HttpEntity<>(null, bearer(accessToken)), Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(expected);
+        return expected == HttpStatus.OK ? (List<Map<String, Object>>) response.getBody().get("tasks") : List.of();
     }
 
     @SuppressWarnings("unchecked")
