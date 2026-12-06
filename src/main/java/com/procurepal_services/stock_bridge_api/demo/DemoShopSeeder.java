@@ -199,9 +199,13 @@ public class DemoShopSeeder {
         Map<String, UUID> products = new LinkedHashMap<>();
         int pictures = 0;
         for (Item item : DemoShopCatalog.ITEMS) {
-            UUID productId = createProduct(item, categories, suppliers, ownerId);
-            products.put(item.key(), productId);
-            if (item.picture() != null && demoSeeder.attachPicture(clientId, productId, item.picture())) {
+            products.put(item.key(), createProduct(item, categories, suppliers, ownerId));
+        }
+        // Saved and let go of before the pictures are set with SQL, or a held copy writes them back empty (DemoSeeder).
+        entityManager.flush();
+        entityManager.clear();
+        for (Item item : DemoShopCatalog.ITEMS) {
+            if (item.picture() != null && demoSeeder.attachPicture(clientId, products.get(item.key()), item.picture())) {
                 pictures++;
             }
         }
@@ -498,7 +502,7 @@ public class DemoShopSeeder {
         }
     }
 
-    /** Whole packs from the warehouse, enough for Yaba's next {@value #YABA_DAYS} days. */
+    /** Whole packs from the warehouse, enough for Yaba's next {@value #YABA_DAYS} days above its reorder level. */
     private UUID sendToYaba(Shop surulere, Shop yaba, Map<String, UUID> products, Map<String, BigDecimal> stock,
             boolean lastDays, OffsetDateTime at, UUID ownerId) {
         List<TransferRequest.Line> lines = new ArrayList<>();
@@ -507,15 +511,18 @@ public class DemoShopSeeder {
             if (lastDays && LOW_AT_YABA.contains(item.key())) {
                 continue;
             }
-            // Sent when Yaba is running low - under its reorder level or four days' sales - as whole packs, enough
-            // for the week; a slow seller in a big carton gets one carton that lasts weeks.
+            // Sent when what Yaba has wouldn't last above its reorder level until the next delivery is on the shelf
+            // (up to five days: Thursday's send, then Monday's, received the morning after - and the last send is left
+            // on the way), topped up to a week above that level, in whole packs; a slow seller in a big carton gets one
+            // carton that lasts weeks. Then Yaba looks the same whichever day the visitor comes.
             BigDecimal daily = item.dailySales().multiply(YABA_SHARE);
             BigDecimal have = stock.getOrDefault(key(yaba.floor, item.key()), BigDecimal.ZERO);
-            BigDecimal reorderAt = daily.multiply(BigDecimal.valueOf(4)).max(BigDecimal.valueOf(item.lowStock()));
+            BigDecimal level = BigDecimal.valueOf(item.lowStock());
+            BigDecimal reorderAt = level.add(daily.multiply(BigDecimal.valueOf(5)));
             if (have.compareTo(reorderAt) > 0) {
                 continue;
             }
-            BigDecimal wanted = daily.multiply(BigDecimal.valueOf(YABA_DAYS)).max(reorderAt).subtract(have);
+            BigDecimal wanted = level.add(daily.multiply(BigDecimal.valueOf(YABA_DAYS))).max(reorderAt).subtract(have);
             BigDecimal packs = wanted.divide(item.size(), 0, RoundingMode.CEILING).max(BigDecimal.ONE);
             String warehouseKey = key(surulere.warehouse, item.key());
             BigDecimal pieces = packs.multiply(item.size());

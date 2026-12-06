@@ -219,9 +219,14 @@ public class DemoSeeder {
         Map<String, UUID> products = new LinkedHashMap<>();
         int pictures = 0;
         for (Item item : DemoCatalog.ITEMS) {
-            UUID productId = createProduct(item, categories, suppliers, ownerId);
-            products.put(item.key(), productId);
-            if (attachPicture(clientId, productId, item.key())) {
+            products.put(item.key(), createProduct(item, categories, suppliers, ownerId));
+        }
+        // Pictures are set with SQL, so the products made above must be saved and let go of first: a copy still held
+        // here would be written back without its picture at the next flush (it wiped the first few products' pictures).
+        entityManager.flush();
+        entityManager.clear();
+        for (Item item : DemoCatalog.ITEMS) {
+            if (attachPicture(clientId, products.get(item.key()), item.key())) {
                 pictures++;
             }
         }

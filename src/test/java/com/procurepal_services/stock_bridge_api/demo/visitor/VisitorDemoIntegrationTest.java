@@ -58,6 +58,9 @@ class VisitorDemoIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private com.procurepal_services.stock_bridge_api.storage.S3ImageService s3ImageService;
+
+    @Autowired
     private VisitorDemoService service;
 
     @Autowired
@@ -358,6 +361,11 @@ class VisitorDemoIntegrationTest {
                 .isEqualTo("READY");
         assertThat(jdbc.queryForList("SELECT name FROM branches WHERE client_id = ? ORDER BY name", String.class, demo))
                 .containsExactly("Surulere", "Yaba");
+        if (s3ImageService.isConfigured()) {
+            assertThat(count("SELECT count(*) FROM products WHERE client_id = " + id + " AND image_url LIKE '%/demo/sample/%'"))
+                    .isEqualTo(com.procurepal_services.stock_bridge_api.demo.DemoShopCatalog.ITEMS.stream()
+                            .filter(item -> item.picture() != null).count());
+        }
         assertThat(jdbc.queryForList("""
                 SELECT b.name || ': ' || a.name FROM areas a JOIN branches b ON b.id = a.branch_id
                 WHERE a.client_id = ? AND a.sells ORDER BY 1
@@ -533,6 +541,14 @@ class VisitorDemoIntegrationTest {
         // Shared sample pictures, never a copy in the demo's own folder.
         assertThat(count("SELECT count(*) FROM products WHERE client_id = '" + demo + "' AND image_url LIKE '%/demo/visitors/%'"))
                 .isZero();
+        // Every product with a sample picture still has it when the fill ends (a held copy once wrote 8 of them back empty).
+        if (s3ImageService.isConfigured()) {
+            long pictures = com.procurepal_services.stock_bridge_api.demo.DemoCatalog.ITEMS.stream()
+                    .filter(item -> new org.springframework.core.io.ClassPathResource("demo/images/" + item.key() + ".jpg").exists())
+                    .count();
+            assertThat(count("SELECT count(*) FROM products WHERE client_id = '" + demo + "' AND image_url LIKE '%/demo/sample/%'"))
+                    .isEqualTo(pictures);
+        }
         List<UUID> people = jdbc.queryForList("SELECT id FROM users WHERE client_id = ?", UUID.class, demo);
 
         Map<String, Object> in = start(browserKey(), "token", HttpStatus.OK);
