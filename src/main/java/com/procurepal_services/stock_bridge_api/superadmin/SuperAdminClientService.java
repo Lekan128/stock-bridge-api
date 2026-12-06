@@ -171,6 +171,8 @@ public class SuperAdminClientService {
         long activeUserCount = userRepository.countByClientIdAndActiveTrue(client.getId());
         long productCount = productRepository.countByClientId(client.getId());
         AnalyticsSummaryResponse quickGlance = analyticsService.summaryForClient(client.getId(), null, null);
+        com.procurepal_services.stock_bridge_api.demo.DemoResetService.Filled filled =
+                client.isDemo() ? demoResetService.filled(client.getId()) : null;
 
         return new SuperAdminClientDetail(
                 client.getId(),
@@ -191,7 +193,9 @@ public class SuperAdminClientService {
                 client.isSellsStock(),
                 client.isDemo(),
                 !client.isDemo() && demoResetService.whyNotDemo(client) == null,
-                client.isSellsMadeHere());
+                client.isSellsMadeHere(),
+                filled == null ? null : filled.at(),
+                filled == null ? null : filled.olderVersion());
     }
 
     private Client findOrThrow(UUID id) {

@@ -698,39 +698,46 @@ public class DemoSeeder {
      * orders waits for the owner's approval - the approval example below.
      */
     private Staff ensureStaff(UUID clientId, UUID ownerId, BranchPlan main, BranchPlan second) {
-        UUID chefRole = jdbc.query("SELECT id FROM roles WHERE client_id = :clientId AND name = :name",
-                params(clientId).addValue("name", CHEF_ROLE), (rs, n) -> rs.getObject("id", UUID.class))
-                .stream().findFirst().orElse(null);
-        if (chefRole == null) {
-            java.util.Set<String> codes = new java.util.HashSet<>(jdbc.queryForList("""
-                    SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
-                    JOIN permissions p ON p.id = rp.permission_id
-                    WHERE r.client_id IS NULL AND r.name = 'STOREKEEPER'
-                    """, new MapSqlParameterSource(), String.class));
-            codes.remove("SEND_PURCHASE_ORDER");
-            codes.add("CREATE_PURCHASE_ORDER");
-            // Picking a supplier needs the supplier list; without it the order form has nobody to order from.
-            codes.add("VIEW_VENDORS");
-            chefRole = roleManagementService.create(new CreateRoleRequest(CHEF_ROLE,
-                    "Runs the kitchen. Makes purchase orders that wait for approval before they go.", codes)).id();
-        }
+        java.util.Set<String> codes = new java.util.HashSet<>(jdbc.queryForList("""
+                SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+                JOIN permissions p ON p.id = rp.permission_id
+                WHERE r.client_id IS NULL AND r.name = 'STOREKEEPER'
+                """, new MapSqlParameterSource(), String.class));
+        codes.remove("SEND_PURCHASE_ORDER");
+        codes.add("CREATE_PURCHASE_ORDER");
+        // Picking a supplier needs the supplier list; without it the order form has nobody to order from.
+        codes.add("VIEW_VENDORS");
+        UUID chefRole = ensureRole(clientId, CHEF_ROLE,
+                "Runs the kitchen. Makes purchase orders that wait for approval before they go.", codes);
         UUID storekeeper = jdbc.queryForObject(
                 "SELECT id FROM roles WHERE client_id IS NULL AND name = 'STOREKEEPER'", new MapSqlParameterSource(), UUID.class);
         UUID chef = ensureUser(clientId, ownerId, "bisi.adeyemi", "Bisi", "Adeyemi", "Head chef", chefRole, main.id);
         UUID mainStore = ensureUser(clientId, ownerId, "emeka.okafor", "Emeka", "Okafor", "Storekeeper", storekeeper, main.id);
         UUID secondStore = ensureUser(clientId, ownerId, "halima.musa", "Halima", "Musa", "Storekeeper", storekeeper, second.id);
         // The waiter (selling till Stage C): takes tables' orders, sends them to the Kitchen and the Bar, takes payment.
-        UUID waiterRole = jdbc.query("SELECT id FROM roles WHERE client_id = :clientId AND name = :name",
-                params(clientId).addValue("name", WAITER_ROLE), (rs, n) -> rs.getObject("id", UUID.class))
-                .stream().findFirst().orElse(null);
-        if (waiterRole == null) {
-            waiterRole = roleManagementService.create(new CreateRoleRequest(WAITER_ROLE,
-                    "Takes tables' orders, sends them to the Kitchen and the Bar, and takes payment.",
-                    java.util.Set.of("STOCK_OUT", "VIEW_PRODUCTS"))).id();
-        }
+        UUID waiterRole = ensureRole(clientId, WAITER_ROLE,
+                "Takes tables' orders, sends them to the Kitchen and the Bar, and takes payment.",
+                java.util.Set.of("STOCK_OUT", "VIEW_PRODUCTS"));
         UUID waiter = ensureUser(clientId, ownerId, "tunde.bello", "Tunde", "Bello", "Waiter", waiterRole, main.id);
         entityManager.flush();
         return new Staff(chef, mainStore, secondStore, waiter);
+    }
+
+    /**
+     * One of the demo's own roles, made the first time. On a later reset its rights are set to what this version of
+     * the app gives it, so a right added since (the head chef seeing suppliers) reaches the shared demo too (owner,
+     * 2026-12-06). Only these roles: one the owner added to the demo is left as it is.
+     */
+    private UUID ensureRole(UUID clientId, String name, String description, java.util.Set<String> codes) {
+        UUID role = jdbc.query("SELECT id FROM roles WHERE client_id = :clientId AND name = :name",
+                params(clientId).addValue("name", name), (rs, n) -> rs.getObject("id", UUID.class))
+                .stream().findFirst().orElse(null);
+        if (role == null) {
+            return roleManagementService.create(new CreateRoleRequest(name, description, codes)).id();
+        }
+        roleManagementService.update(role,
+                new com.procurepal_services.stock_bridge_api.user.dto.UpdateRoleRequest(name, description, codes));
+        return role;
     }
 
     UUID ensureUser(UUID clientId, UUID ownerId, String username, String firstName, String lastName,

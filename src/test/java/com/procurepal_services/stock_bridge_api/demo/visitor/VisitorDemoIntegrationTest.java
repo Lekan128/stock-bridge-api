@@ -338,6 +338,52 @@ class VisitorDemoIntegrationTest {
     }
 
     @Test
+    void afterADeployAnOlderReadyDemoIsSwappedOneForOneAndADemoInUseKeepsWhatItHas() {
+        UUID inUse = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        assertThat(clientIdIn(accessToken(start(browserKey(), "token", HttpStatus.OK)))).isEqualTo(inUse);
+        UUID olderA = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        UUID olderB = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        maker.makeEmpty(VisitorDemoKind.SHOP);
+        // Everything so far was filled before the deploy.
+        jdbc.update("UPDATE visitor_demos SET filled_by = 'an older build'");
+
+        // None filled by this version: the older ones stay, so nobody waits, and a new one is made.
+        clearInvocations(maker);
+        service.fillIfNeeded();
+        verify(maker).fillOne(VisitorDemoKind.RESTAURANT);
+        assertThat(stateOf(olderA)).isEqualTo("READY");
+        assertThat(stateOf(olderB)).isEqualTo("READY");
+
+        // One new one ready: one older one goes (the pool stays at two), and a visitor gets the new one.
+        UUID fresh = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        service.fillIfNeeded();
+        assertThat(olderReadyRestaurants()).isEqualTo(1);
+        assertThat(clientIdIn(accessToken(start(browserKey(), "token", HttpStatus.OK)))).isEqualTo(fresh);
+
+        // Two new ones ready: no older one is left waiting.
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        service.fillIfNeeded();
+        assertThat(olderReadyRestaurants()).isZero();
+        assertThat(stateOf(olderA)).isEqualTo("GONE");
+        assertThat(stateOf(olderB)).isEqualTo("GONE");
+
+        // The demo in use is never touched: it keeps what it was filled with until it ends.
+        assertThat(stateOf(inUse)).isEqualTo("IN_USE");
+        assertThat(jdbc.queryForObject("SELECT filled_by FROM visitor_demos WHERE client_id = ?", String.class, inUse))
+                .isEqualTo("an older build");
+    }
+
+    private long olderReadyRestaurants() {
+        return count("SELECT count(*) FROM visitor_demos WHERE state = 'READY' AND kind = 'RESTAURANT' AND filled_by = 'an older build'");
+    }
+
+    private String stateOf(UUID clientId) {
+        return jdbc.query("SELECT state FROM visitor_demos WHERE client_id = ?", (rs, n) -> rs.getString(1), clientId)
+                .stream().findFirst().orElse("GONE");
+    }
+
+    @Test
     void theShopsPeopleAreOfferedInTheShop() {
         maker.makeEmpty(VisitorDemoKind.SHOP);
         String owner = accessToken(startKind(browserKey(), "SHOP"));
