@@ -178,7 +178,27 @@ public class DemoSeeder {
         }
     }
 
-    public Result seed(UUID clientId, UUID ownerId, Consumer<String> progress) {
+    /**
+     * What a fill says as it goes: each step for the waiting page and SuperAdmin, and a {@link #checkpoint} after each
+     * piece of it (the setup steps, then each day). A visitor demo commits there, so no transaction lasts longer than
+     * one piece (2026-12-07: one 40-minute fill held the clients table and kept a deploy out); the shared demo's Reset
+     * stays one transaction, so nobody sees it half-filled, and does nothing there.
+     */
+    @FunctionalInterface
+    public interface Progress extends Consumer<String> {
+        default void checkpoint() {
+        }
+    }
+
+    /** The end of one piece of the fill: written, let go of, and committed where the caller commits in pieces. */
+    void checkpoint(Progress progress) {
+        entityManager.flush();
+        entityManager.clear();
+        writesSinceClear = 0;
+        progress.checkpoint();
+    }
+
+    public Result seed(UUID clientId, UUID ownerId, Progress progress) {
         Random random = new Random(20261111L);
         OffsetDateTime now = OffsetDateTime.now(LAGOS);
         LocalDate firstDay = now.toLocalDate().minusDays(DAYS);
@@ -199,11 +219,13 @@ public class DemoSeeder {
         setUpAreas(main, clientId, ownerId, true);
         setUpAreas(second, clientId, ownerId, false);
         List<BranchPlan> branches = List.of(main, second);
+        checkpoint(progress);
 
         progress.accept("Adding the kitchen staff");
         Staff staff = ensureStaff(clientId, ownerId, main, second);
         main.recorder = staff.mainStore();
         second.recorder = staff.secondStore();
+        checkpoint(progress);
 
         progress.accept("Adding suppliers and products");
         Map<String, UUID> categories = new HashMap<>();
@@ -220,16 +242,19 @@ public class DemoSeeder {
         int pictures = 0;
         for (Item item : DemoCatalog.ITEMS) {
             products.put(item.key(), createProduct(item, categories, suppliers, ownerId));
+            if (products.size() % 10 == 0) {
+                checkpoint(progress);
+            }
         }
         // Pictures are set with SQL, so the products made above must be saved and let go of first: a copy still held
         // here would be written back without its picture at the next flush (it wiped the first few products' pictures).
-        entityManager.flush();
-        entityManager.clear();
+        checkpoint(progress);
         for (Item item : DemoCatalog.ITEMS) {
             if (attachPicture(clientId, products.get(item.key()), item.key())) {
                 pictures++;
             }
         }
+        checkpoint(progress);
 
         progress.accept("Setting up the menu, tables, charges and accounts");
         DemoSelling.Places mainPlaces = new DemoSelling.Places(main.id, main.homeAreas.get(Home.STORE), main.kitchen, main.bar);
@@ -237,6 +262,7 @@ public class DemoSeeder {
                 new DemoSelling.Places(second.id, second.homeAreas.get(Home.STORE), second.kitchen, second.bar), products);
         main.accounts = selling.accounts().get(main.id);
         second.accounts = selling.accounts().get(second.id);
+        checkpoint(progress);
 
         progress.accept("Playing back " + DAYS + " days of stock");
         Map<String, BigDecimal> stock = new HashMap<>();
@@ -340,25 +366,28 @@ public class DemoSeeder {
 
             if (day % 10 == 0) {
                 progress.accept("Playing back " + DAYS + " days of stock (" + date + ")");
-                // Each day's writes are done; the next day's reads go to the database, not the session.
-                entityManager.flush();
-                entityManager.clear();
             }
+            // Each day's writes are done; the next day's reads go to the database, not the session.
+            checkpoint(progress);
         }
         log.debug("Demo transfer still on the way: {}", pendingTransfer);
 
         progress.accept("Leaving a few things low");
         leaveLow(branches, products, stock, now.minusHours(2), ownerId);
+        checkpoint(progress);
 
         progress.accept("Adding purchase orders");
         int purchaseOrders = createPurchaseOrders(main, second, products, suppliers, now, ownerId);
+        checkpoint(progress);
 
         progress.accept("Adding a price request, an approval and a kitchen request");
         purchaseOrders += addExamples(main, products, suppliers, staff, now, ownerId);
+        checkpoint(progress);
 
         progress.accept("Setting the dates");
         entityManager.flush();
         backdate(clientId, start);
+        checkpoint(progress);
 
         progress.accept("Adding cancelled sales, the drawers' days and today's open tables");
         demoSelling.cancellations(clientId, mainPlaces, now.toLocalDate(), ownerId, staff.waiter());

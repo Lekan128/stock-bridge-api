@@ -77,6 +77,21 @@ public class TenantScopeExecutor {
         }
     }
 
+    /**
+     * For work split over several transactions on one thread (a visitor demo filled in pieces, VisitorDemoMaker):
+     * points this transaction's Session at the tenant and sets TenantContext. Call it at the start of each
+     * transaction - a new one has a new Session with no filter - and clear TenantContext when the work is done.
+     * Same rule as {@link #callAs}: the id comes from a row the server made, never from a request.
+     */
+    public void scopeCurrentTransaction(UUID clientId) {
+        if (clientId == null) {
+            throw new IllegalArgumentException("Cannot run work as a null tenant");
+        }
+        TenantContext.set(clientId);
+        entityManager.unwrap(Session.class).enableFilter(TenantAwareEntity.TENANT_FILTER_NAME)
+                .setParameter(TenantAwareEntity.TENANT_FILTER_PARAM, clientId);
+    }
+
     public void runAs(UUID clientId, Runnable work) {
         callAs(clientId, () -> {
             work.run();
