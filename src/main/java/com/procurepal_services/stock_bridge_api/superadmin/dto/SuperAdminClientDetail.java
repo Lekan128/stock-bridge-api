@@ -64,5 +64,9 @@ public record SuperAdminClientDetail(
         // Whether it may be made a demo now: only a brand-new, empty company may. False for a demo.
         boolean canBecomeDemo,
         // "Sell things you make" (V90): PUT /api/superadmin/clients/{id}/selling/made-here.
-        boolean sellsMadeHere) {
+        boolean sellsMadeHere,
+        // A demo only (V114): when "Reset demo" last filled it (null: before versions were kept), and whether an older
+        // version of the app did - its sample data then lags behind; a reset brings it up to date.
+        java.time.OffsetDateTime demoFilledAt,
+        Boolean demoFilledByOlderVersion) {
 }

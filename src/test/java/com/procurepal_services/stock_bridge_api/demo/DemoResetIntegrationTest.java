@@ -124,8 +124,14 @@ class DemoResetIntegrationTest {
                 new HttpEntity<>(Map.of("confirm", "nope"), bearer(token)), ApiError.class);
         assertThat(unconfirmed.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
+        // Never filled: counts as an older version (V114), so SuperAdmin asks for a reset.
+        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isTrue();
+        assertThat(detail(token, clientId).demoFilledAt()).isNull();
+
         Map<String, Object> first = resetAndWait(token, clientId, slug);
         assertThat(first.get("state")).as(String.valueOf(first)).isEqualTo("DONE");
+        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isFalse();
+        assertThat(detail(token, clientId).demoFilledAt()).isNotNull();
 
         // The stock catalogue, and the menu made here (selling till).
         assertThat(count("SELECT count(*) FROM products WHERE client_id = ?", clientId))
@@ -240,9 +246,24 @@ class DemoResetIntegrationTest {
         assertThat(setDemo(token, clientId, false, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(setDemo(token, clientId, true, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        // Reset again: same company, same people, a fresh demo.
+        // As if an older version had filled it, when the head chef couldn't see suppliers.
+        UUID chefRole = jdbc.queryForObject("SELECT id FROM roles WHERE client_id = ? AND name = 'Head chef'", UUID.class, clientId);
+        jdbc.update("""
+                DELETE FROM role_permissions WHERE role_id = ?
+                  AND permission_id = (SELECT id FROM permissions WHERE code = 'VIEW_VENDORS')
+                """, chefRole);
+        jdbc.update("UPDATE clients SET demo_filled_by = 'an older build' WHERE id = ?", clientId);
+        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isTrue();
+
+        // Reset again: same company, same people, a fresh demo - and the demo's own roles have this version's rights.
         Map<String, Object> again = resetAndWait(token, clientId, slug);
         assertThat(again.get("state")).as(String.valueOf(again)).isEqualTo("DONE");
+        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isFalse();
+        assertThat(count("""
+                SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+                WHERE rp.role_id = ? AND p.code = 'VIEW_VENDORS'
+                """, chefRole)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM roles WHERE client_id = ? AND name = 'Head chef'", clientId)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM products WHERE client_id = ?", clientId))
                 .isEqualTo(DemoCatalog.ITEMS.size() + DemoSelling.MENU.size());
         assertThat(count("SELECT count(*) FROM bills WHERE client_id = ? AND status = 'OPEN'", clientId)).isEqualTo(5);
@@ -255,6 +276,11 @@ class DemoResetIntegrationTest {
     }
 
     // ------------------------------------------------------------------------------------------- helpers
+
+    private SuperAdminClientDetail detail(String token, UUID clientId) {
+        return restTemplate.exchange("/api/superadmin/clients/" + clientId, HttpMethod.GET,
+                new HttpEntity<>(null, bearer(token)), SuperAdminClientDetail.class).getBody();
+    }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> resetAndWait(String token, UUID clientId, String slug) {

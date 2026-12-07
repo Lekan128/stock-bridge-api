@@ -60,6 +60,7 @@ public class VisitorDemoService {
     private final VisitorDemoProperties properties;
     private final TurnstileVerifier turnstile;
     private final VisitorDemoMaker maker;
+    private final com.procurepal_services.stock_bridge_api.demo.AppVersion appVersion;
     private final VisitorDemoRemover remover;
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -304,7 +305,8 @@ public class VisitorDemoService {
 
     /**
      * The oldest ready demo of the kind chosen, for this visit - unless someone who asked earlier for the same kind is
-     * still waiting for one.
+     * still waiting for one. One filled by this version of the app first; one filled before the last deploy only when
+     * there's no other, rather than make the visitor wait (V114).
      */
     private UUID claim(UUID visitId, OffsetDateTime requestedAt, VisitorDemoKind kind) {
         if (ahead(requestedAt, kind) > 0) {
@@ -313,9 +315,11 @@ public class VisitorDemoService {
         UUID clientId = jdbc.query("""
                 UPDATE visitor_demos SET state = 'IN_USE', claimed_at = now(), last_seen_at = now(), visit_id = :visitId
                 WHERE client_id = (SELECT client_id FROM visitor_demos WHERE state = 'READY' AND kind = :kind
-                                   ORDER BY ready_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                                   ORDER BY filled_by IS NOT DISTINCT FROM :version DESC, ready_at
+                                   LIMIT 1 FOR UPDATE SKIP LOCKED)
                 RETURNING client_id
-                """, new MapSqlParameterSource("visitId", visitId).addValue("kind", kind.name()),
+                """, new MapSqlParameterSource("visitId", visitId).addValue("kind", kind.name())
+                        .addValue("version", appVersion.current()),
                 (rs, n) -> rs.getObject(1, UUID.class))
                 .stream().findFirst().orElse(null);
         if (clientId != null) {
@@ -514,7 +518,11 @@ public class VisitorDemoService {
      * first), then the restaurant, then the shop.
      */
     void fillIfNeeded() {
-        if (!available() || maker.busy()) {
+        if (!available()) {
+            return;
+        }
+        retireOlder();
+        if (maker.busy()) {
             return;
         }
         Long total = jdbc.queryForObject("SELECT count(*) FROM visitor_demos", Map.of(), Long.class);
@@ -522,9 +530,11 @@ public class VisitorDemoService {
             return;
         }
         Map<VisitorDemoKind, Long> coming = new java.util.EnumMap<>(VisitorDemoKind.class);
+        // Only demos filled by this version count: an older one waiting is swapped out once a new one is ready.
         jdbc.query("""
-                SELECT kind, count(*) FROM visitor_demos WHERE state IN ('READY', 'FILLING') GROUP BY kind
-                """, Map.of(), rs -> {
+                SELECT kind, count(*) FROM visitor_demos
+                WHERE state IN ('READY', 'FILLING') AND filled_by IS NOT DISTINCT FROM :version GROUP BY kind
+                """, new MapSqlParameterSource("version", appVersion.current()), rs -> {
             coming.put(VisitorDemoKind.from(rs.getString(1)), rs.getLong(2));
         });
         Map<VisitorDemoKind, Long> waiting = new java.util.EnumMap<>(VisitorDemoKind.class);
@@ -554,6 +564,35 @@ public class VisitorDemoService {
         }
         if (next != null) {
             maker.fillOne(next);
+        }
+    }
+
+    /**
+     * After a deploy (owner, 2026-12-06): a ready demo filled by an older version of the app goes once a new one of
+     * the same kind is ready to take its place - one for one, so the pool never runs short and no visitor waits
+     * longer. A demo in use is never touched: it keeps what it was filled with until it ends.
+     */
+    void retireOlder() {
+        String version = appVersion.current();
+        for (VisitorDemoKind kind : VisitorDemoKind.values()) {
+            MapSqlParameterSource params = new MapSqlParameterSource("kind", kind.name()).addValue("version", version);
+            Long fresh = jdbc.queryForObject("""
+                    SELECT count(*) FROM visitor_demos
+                    WHERE state = 'READY' AND kind = :kind AND filled_by IS NOT DISTINCT FROM :version
+                    """, params, Long.class);
+            long keep = Math.max(0, properties.readyFor(kind) - (fresh == null ? 0 : fresh));
+            List<UUID> older = jdbc.queryForList("""
+                    UPDATE visitor_demos SET state = 'ENDING'
+                    WHERE client_id IN (SELECT client_id FROM visitor_demos
+                                        WHERE state = 'READY' AND kind = :kind AND filled_by IS DISTINCT FROM :version
+                                        ORDER BY ready_at DESC OFFSET :keep FOR UPDATE SKIP LOCKED)
+                      AND state = 'READY'
+                    RETURNING client_id
+                    """, params.addValue("keep", keep), UUID.class);
+            for (UUID clientId : older) {
+                log.info("Visitor demo {} was filled by an older version; replaced", clientId);
+                deleteQuietly(clientId);
+            }
         }
     }
 
