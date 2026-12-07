@@ -78,7 +78,9 @@ public class SellingPolicy {
         if (!couldSellStock(client)) {
             return false;
         }
-        if (isOpen() || client.isSellsStock() || client.isPlatformOwner()) {
+        // A company that signed up with set-up (V117) is a new company: selling is offered to it whatever the pilot says
+        // (owner, 2026-12-07).
+        if (isOpen() || client.isSellsStock() || client.isPlatformOwner() || client.getSetupStep() != null) {
             return true;
         }
         // In the pilot: a company support has turned selling on for once stays in it, so an owner who

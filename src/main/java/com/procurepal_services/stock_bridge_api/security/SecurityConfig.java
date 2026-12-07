@@ -56,6 +56,8 @@ public class SecurityConfig {
         // or free - IDs are not secret, staff type them to log in - and is rate limited per address
         // (BusinessIdCheckLimiter).
         "/api/clients/signup/business-id",
+        // The currencies signup offers (V116, SignupCurrencies): codes only, the same for everyone.
+        "/api/clients/signup/currencies",
         // The public "apply to sell on ProcurePaddy" form. Unauthenticated by
         // necessity: an applicant has no account and, if we reject them, never
         // will - a login wall in front of it would mean asking businesses to sign

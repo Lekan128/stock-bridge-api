@@ -246,16 +246,16 @@ public class PurchaseOrderPdf {
             table.addCell(item);
             table.addCell(bodyCell(line.comesIn(), f.body, Element.ALIGN_LEFT));
             table.addCell(bodyCell(quantity(line.quantity()), f.bold, Element.ALIGN_RIGHT));
-            table.addCell(bodyCell(PurchaseOrderSnapshot.naira(line.price()), f.body, Element.ALIGN_RIGHT));
-            table.addCell(bodyCell(PurchaseOrderSnapshot.naira(line.amount()), f.bold, Element.ALIGN_RIGHT));
+            table.addCell(bodyCell(order.money(line.price()), f.body, Element.ALIGN_RIGHT));
+            table.addCell(bodyCell(order.money(line.amount()), f.bold, Element.ALIGN_RIGHT));
         }
         if (order.deliveryCharge() != null) {
             table.addCell(sumLabel("Delivery", f.body, headings.length - 1));
             table.addCell(bodyCell(order.deliveryCharge().signum() == 0
-                    ? "Free" : PurchaseOrderSnapshot.naira(order.deliveryCharge()), f.body, Element.ALIGN_RIGHT));
+                    ? "Free" : order.money(order.deliveryCharge()), f.body, Element.ALIGN_RIGHT));
         }
         table.addCell(sumLabel("Total", f.bold, headings.length - 1));
-        PdfPCell total = bodyCell(PurchaseOrderSnapshot.naira(order.grandTotal()), f.heading, Element.ALIGN_RIGHT);
+        PdfPCell total = bodyCell(order.money(order.grandTotal()), f.heading, Element.ALIGN_RIGHT);
         total.setBackgroundColor(SHADE);
         table.addCell(total);
         return table;

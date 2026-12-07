@@ -61,6 +61,11 @@ class BranchPilotGateIntegrationTest {
 
     private void assertThePilotGate() {
         TenantLoginResponse owner = signup("Pilot Gate");
+        // A company that signed up with set-up (V117) may add branches whatever the pilot says (owner, 2026-12-07); the
+        // pilot still holds back the companies from before it.
+        assertThat(branches(owner).mayAddBranch()).as("a new company").isTrue();
+        jdbc.update("UPDATE clients SET setup_step = NULL WHERE slug = :slug",
+                new MapSqlParameterSource("slug", owner.user().clientIdentifier()));
 
         assertThat(branches(owner).mayAddBranch()).isFalse();
         ResponseEntity<String> refused = add(owner, "Oshodi");

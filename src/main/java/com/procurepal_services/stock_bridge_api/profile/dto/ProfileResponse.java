@@ -63,7 +63,9 @@ public record ProfileResponse(
         // Quick mode's buttons as this person chose them (V68); absent: the app's own choice.
         List<String> quickModeTabs,
         // Opens in quick mode rather than the usual app (V105): their manager's choice.
-        boolean startsInQuickMode) {
+        boolean startsInQuickMode,
+        // The company's currency (V116), as on the login response: how every amount is written.
+        String currency) {
 
     public static ProfileResponse from(User user, Client client) {
         return new ProfileResponse(
@@ -89,6 +91,7 @@ public record ProfileResponse(
                 user.getQuickModeTabs() == null || user.getQuickModeTabs().isBlank()
                         ? null
                         : List.of(user.getQuickModeTabs().split(",")),
-                user.isStartsInQuick());
+                user.isStartsInQuick(),
+                client.getCurrency());
     }
 }

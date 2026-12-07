@@ -12,5 +12,7 @@ public enum SettingChangeSource {
     /** The first-week question, "What happens to your stock?". */
     FIRST_WEEK,
     /** An offer made in context - picking "Sold" on a stock-out, a sheet with selling prices. */
-    IN_CONTEXT
+    IN_CONTEXT,
+    /** Set-up after signup, step 3 "What you'll use" (V117). */
+    SETUP
 }

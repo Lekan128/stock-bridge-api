@@ -417,7 +417,8 @@ public class EmailNotificationService {
             return;
         }
         dispatcher.dispatchQuietly(() -> com.procurepal_services.stock_bridge_api.email.template.BranchEmails.dailyDigest(
-                recipients.forUser(user), clientNameOf(clientId), table, baseUrl()));
+                recipients.forUser(user), clientNameOf(clientId), table, baseUrl(),
+                clientId == null ? null : clientRepository.findById(clientId).map(Client::getCurrency).orElse(null)));
     }
 
     private String clientNameOf(UUID clientId) {

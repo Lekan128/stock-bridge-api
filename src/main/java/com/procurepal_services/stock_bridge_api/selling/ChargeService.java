@@ -246,7 +246,7 @@ public class ChargeService {
 
     private static Checked check(String kind, BigDecimal value, String applies) {
         if (!"PERCENT".equals(kind) && !"AMOUNT".equals(kind)) {
-            throw new MadeWithException("Choose % or ₦.");
+            throw new MadeWithException("Choose % or a fixed amount.");
         }
         if (value == null || value.signum() <= 0) {
             throw new MadeWithException("Say how much.");

@@ -28,7 +28,9 @@ public record PublicPurchaseOrderResponse(
         List<Line> lines,
         String pdfPath,
         java.math.BigDecimal deliveryCharge,
-        java.math.BigDecimal total) {
+        java.math.BigDecimal total,
+        // The order's currency (V116); Naira for orders made before.
+        String currency) {
 
     public record Buyer(String name, String phone, String address, String logoUrl) {
     }
@@ -62,6 +64,7 @@ public record PublicPurchaseOrderResponse(
                         .toList(),
                 pdfPath,
                 priced ? order.deliveryCharge() : null,
-                priced ? order.grandTotal() : null);
+                priced ? order.grandTotal() : null,
+                order.currency() == null ? com.procurepal_services.stock_bridge_api.currency.Currencies.NAIRA : order.currency());
     }
 }

@@ -41,6 +41,7 @@ public class SaleCancelService {
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final SaleService saleService;
     private final SalePaymentService salePaymentService;
     private final StockWritePermissionGuard permissions;
@@ -168,10 +169,11 @@ public class SaleCancelService {
         pushService.notify(List.of(asker), new PushMessage(title, summary(sale), "sale-cancel-" + saleId, link, false));
     }
 
-    /** "₦3,700 · Cash · 6:24 PM" */
-    private static String summary(SaleResponse sale) {
+    /** "₦3,700 · Cash · 6:24 PM", in the company's currency (V116). */
+    private String summary(SaleResponse sale) {
         BigDecimal total = sale.total();
-        StringBuilder text = new StringBuilder("₦").append(String.format(Locale.ENGLISH, "%,.0f", total));
+        StringBuilder text = new StringBuilder(com.procurepal_services.stock_bridge_api.currency.Currencies.format(
+                total, companyCurrency.of(requireTenantId())));
         if (sale.paymentMethod() != null) {
             text.append(" · ").append(switch (sale.paymentMethod()) {
                 case CASH -> "Cash";

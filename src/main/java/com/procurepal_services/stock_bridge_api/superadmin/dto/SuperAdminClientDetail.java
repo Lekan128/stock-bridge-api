@@ -68,5 +68,9 @@ public record SuperAdminClientDetail(
         // A demo only (V114): when "Reset demo" last filled it (null: before versions were kept), and whether an older
         // version of the app did - its sample data then lags behind; a reset brings it up to date.
         java.time.OffsetDateTime demoFilledAt,
-        Boolean demoFilledByOlderVersion) {
+        Boolean demoFilledByOlderVersion,
+        // The company's currency (V116), and why it can no longer change (null while it can: no prices, stock, sales
+        // or orders yet). PUT /api/superadmin/clients/{id}/currency.
+        String currency,
+        String currencyFixedBecause) {
 }

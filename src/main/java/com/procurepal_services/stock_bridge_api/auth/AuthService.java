@@ -143,7 +143,8 @@ public class AuthService {
                 client.getName(),
                 client.getSlug(),
                 client.isPlatformOwner(),
-                ClientType.orDefault(client.getClientType()));
+                ClientType.orDefault(client.getClientType()),
+                client.getCurrency());
         return new TenantLoginResponse(tokens, summary);
     }
 

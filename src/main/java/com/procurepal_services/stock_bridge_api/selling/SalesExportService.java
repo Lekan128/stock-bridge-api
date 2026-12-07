@@ -22,12 +22,18 @@ import org.springframework.stereotype.Service;
  * cover only lines with both a price and a cost, and the last lines say how many were left out.
  */
 @Service
+@lombok.RequiredArgsConstructor
 public class SalesExportService {
+
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
 
     private static final ZoneId LAGOS = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm");
 
     public byte[] export(SalesReportResponse report) {
+        // The company's currency (V116): "Sales (₦)", "Sales (RF)".
+        String currency = companyCurrency.of(com.procurepal_services.stock_bridge_api.tenant.TenantContext.get());
+        String salesHeading = com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Sales", currency);
         String grouping = report.groupBy();
         List<String> headers = new ArrayList<>();
         headers.add(switch (grouping) {
@@ -50,7 +56,9 @@ public class SalesExportService {
         } else {
             headers.add("Sales");
         }
-        headers.addAll(List.of("Sales (₦)", "Cost (₦)", "Profit (₦)", "Margin"));
+        headers.addAll(List.of(salesHeading,
+                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Cost", currency),
+                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Profit", currency), "Margin"));
         Map<String, Integer> widths = new LinkedHashMap<>();
         headers.forEach(header -> widths.put(header, header.equals("Items") ? 40 : 18));
 
@@ -81,7 +89,7 @@ public class SalesExportService {
             Cell label = total.createCell(0);
             label.setCellValue("Total");
             label.setCellStyle(builder.headerStyle());
-            int moneyColumn = headers.indexOf("Sales (₦)");
+            int moneyColumn = headers.indexOf(salesHeading);
             if (!grouping.equals("product") && !grouping.equals("sale")) {
                 total.createCell(1).setCellValue(report.totals().saleCount());
             }
@@ -98,9 +106,10 @@ public class SalesExportService {
             SalesTotals.ByPayment paid = totals.byPayment();
             if (paid != null) {
                 builder.sheet().createRow(rowIndex++).createCell(0).setCellValue(
-                        "Cash ₦%,.2f · Transfer ₦%,.2f · Card ₦%,.2f%s".formatted(
-                                paid.cashAmount(), paid.transferAmount(), paid.cardAmount(),
-                                paid.notRecordedSales() > 0 ? " · Not recorded ₦%,.2f".formatted(paid.notRecordedAmount()) : ""));
+                        "Cash %s · Transfer %s · Card %s%s".formatted(
+                                money(paid.cashAmount(), currency), money(paid.transferAmount(), currency),
+                                money(paid.cardAmount(), currency),
+                                paid.notRecordedSales() > 0 ? " · Not recorded " + money(paid.notRecordedAmount(), currency) : ""));
             }
             if (totals.cancelledLineCount() > 0) {
                 builder.sheet().createRow(rowIndex++).createCell(0).setCellValue(
@@ -143,5 +152,9 @@ public class SalesExportService {
             cell.setCellValue(value.doubleValue());
             cell.setCellStyle(style);
         }
+    }
+
+    private static String money(java.math.BigDecimal amount, String currency) {
+        return com.procurepal_services.stock_bridge_api.currency.Currencies.format(amount, currency);
     }
 }
