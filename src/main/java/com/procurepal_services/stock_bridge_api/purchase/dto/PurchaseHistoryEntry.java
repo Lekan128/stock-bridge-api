@@ -47,7 +47,6 @@ public record PurchaseHistoryEntry(
         String note,
         List<PurchaseHistoryLine> lines) {
 
-    private static final String CURRENCY = "NGN";
 
     public record PurchaseHistoryLine(
             UUID orderItemId,
@@ -126,7 +125,8 @@ public record PurchaseHistoryEntry(
                 null,
                 null,
                 movement.getOccurredAt(),
-                CURRENCY,
+                // A stock-in is in the company's own currency (V116).
+                com.procurepal_services.stock_bridge_api.currency.CompanyCurrency.current(),
                 line.lineTotal(),
                 BigDecimal.ZERO,
                 line.lineTotal(),

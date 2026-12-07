@@ -25,17 +25,23 @@ public final class BranchEmails {
     }
 
     public static EmailMessage dailyDigest(List<String> to, String companyName, BranchTableResponse table, String appBaseUrl) {
+        return dailyDigest(to, companyName, table, appBaseUrl, null);
+    }
+
+    /** In the company's currency (V116); null is Naira. */
+    public static EmailMessage dailyDigest(List<String> to, String companyName, BranchTableResponse table, String appBaseUrl,
+            String currency) {
         List<Detail> rows = new ArrayList<>();
         StringBuilder text = new StringBuilder("Today at " + companyName + "\n\n");
         for (BranchTableResponse.Row row : table.rows()) {
-            String line = naira(row.salesToday()) + " sales · " + row.low() + " low · " + row.out() + " out"
+            String line = money(row.salesToday(), currency) + " sales · " + row.low() + " low · " + row.out() + " out"
                     + (row.missing() > 0 ? " · " + row.missing() + " missing" : "")
                     + (row.waiting() + row.needsYou() > 0 ? " · " + (row.waiting() + row.needsYou()) + " waiting on a phone" : "");
             rows.add(new Detail(row.name(), line));
             text.append(row.name()).append(": ").append(line).append('\n');
         }
         BranchTableResponse.Totals totals = table.totals();
-        String all = naira(totals.salesToday()) + " sales · stock worth " + naira(totals.stockWorth());
+        String all = money(totals.salesToday(), currency) + " sales · stock worth " + money(totals.stockWorth(), currency);
         rows.add(new Detail("All branches", all));
         text.append("\nAll branches: ").append(all).append("\n\n")
                 .append("Open your branches: ").append(appBaseUrl).append("/app\n\n")
@@ -51,8 +57,9 @@ public final class BranchEmails {
                 text.toString(), EmailKind.TRANSACTIONAL);
     }
 
-    private static String naira(BigDecimal amount) {
+    /** Whole amounts, as in a daily summary: "₦45,000", "RF 45,000". */
+    private static String money(BigDecimal amount, String currency) {
         BigDecimal value = amount == null ? BigDecimal.ZERO : amount.setScale(0, RoundingMode.HALF_UP);
-        return "₦" + String.format("%,d", value.longValue());
+        return com.procurepal_services.stock_bridge_api.currency.Currencies.format(value, currency);
     }
 }

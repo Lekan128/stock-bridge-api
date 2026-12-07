@@ -193,6 +193,11 @@ public class CheckoutService {
         if (address == null) {
             blockers.add("Add a delivery address before checking out.");
         }
+        // The marketplace is Nigeria only, in Naira (V116): a company in another currency can't buy there.
+        String notNaira = MarketplaceCurrency.whyNot(client);
+        if (notNaira != null) {
+            blockers.addFirst(notNaira);
+        }
 
         List<String> payOnDeliveryReasons = payOnDeliveryReasons(client, settings, priced.total(), priced);
         BigDecimal toFreeDelivery = settings.getFreeDeliveryThreshold().subtract(priced.subtotal());

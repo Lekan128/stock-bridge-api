@@ -51,6 +51,7 @@ public class ExpectedDeliveryService {
     private static final DateTimeFormatter DUE_FORMAT =
             DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final ExpectedDeliveryRepository expectedDeliveryRepository;
     private final CompanyVendorRepository companyVendorRepository;
     private final ProductRepository productRepository;
@@ -367,7 +368,7 @@ public class ExpectedDeliveryService {
         String title = expected.getPoNumber() + " needs your approval";
         BigDecimal total = orderTotal(expected);
         String body = nameOf(askedBy) + " wants to send it to " + supplierName(expected)
-                + (total == null ? "" : " · " + PurchaseOrderSnapshot.naira(total));
+                + (total == null ? "" : " · " + com.procurepal_services.stock_bridge_api.currency.Currencies.format(total, companyCurrency.of(expected.getClientId())));
         String link = "/app/purchase-orders/" + expected.getId();
         for (UUID person : approvers) {
             notificationService.notifyClient(tenantId, person,
@@ -486,7 +487,8 @@ public class ExpectedDeliveryService {
         return new PurchaseOrderSnapshot(
                 expected.getPoNumber(), expected.getRevision(), LocalDate.now(java.time.ZoneId.of("Africa/Lagos")),
                 buyer, supplier, deliverTo,
-                expected.getExpectedDate(), expected.getNote(), lines, expected.getDeliveryCharge());
+                expected.getExpectedDate(), expected.getNote(), lines, expected.getDeliveryCharge(),
+                companyCurrency.of(expected.getClientId()));
     }
 
     private String writeSnapshot(PurchaseOrderSnapshot snapshot) {

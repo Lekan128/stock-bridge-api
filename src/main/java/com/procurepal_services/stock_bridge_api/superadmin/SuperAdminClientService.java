@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class SuperAdminClientService {
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final com.procurepal_services.stock_bridge_api.demo.DemoResetService demoResetService;
 
     private final ClientRepository clientRepository;
@@ -195,7 +196,9 @@ public class SuperAdminClientService {
                 !client.isDemo() && demoResetService.whyNotDemo(client) == null,
                 client.isSellsMadeHere(),
                 filled == null ? null : filled.at(),
-                filled == null ? null : filled.olderVersion());
+                filled == null ? null : filled.olderVersion(),
+                client.getCurrency(),
+                companyCurrency.whyFixed(client));
     }
 
     private Client findOrThrow(UUID id) {

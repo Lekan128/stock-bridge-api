@@ -40,6 +40,7 @@ public class MovementsExportService {
             MovementType.TRANSFER_IN, "Received from another branch");
 
     private final BranchRepository branchRepository;
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
 
     public byte[] export(UUID clientId, List<StockMovementResponse> movements, boolean truncated, boolean multiBranch) {
         Map<UUID, String> branchNames = multiBranch
@@ -47,7 +48,10 @@ public class MovementsExportService {
                 : Map.of();
         List<String> headers = new ArrayList<>(List.of("When", "Product", "SKU", "Type", "Quantity", "Unit", "Reason"));
         if (multiBranch) headers.add("Branch");
-        headers.addAll(List.of("Supplier", "Unit price (₦)", "Value (₦)", "Recorded by", "Note"));
+        String currency = companyCurrency.of(clientId);
+        headers.addAll(List.of("Supplier",
+                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Unit price", currency),
+                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Value", currency), "Recorded by", "Note"));
         Map<String, Integer> widths = new LinkedHashMap<>();
         headers.forEach(header -> widths.put(header, switch (header) {
             case "Product", "Note" -> 32;

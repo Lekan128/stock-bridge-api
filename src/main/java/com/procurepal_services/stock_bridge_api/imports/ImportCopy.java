@@ -82,10 +82,13 @@ public final class ImportCopy {
         if (amount == null) {
             return null;
         }
+        // A working figure (a cost per gram) keeps its decimals even in a currency written whole, like francs.
         NumberFormat format = NumberFormat.getNumberInstance(Locale.US);
         format.setMinimumFractionDigits(0);
         format.setMaximumFractionDigits(2);
-        return "₦" + format.format(amount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros());
+        return com.procurepal_services.stock_bridge_api.currency.Currencies.withSign(
+                format.format(amount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()),
+                com.procurepal_services.stock_bridge_api.currency.CompanyCurrency.current());
     }
 
     /**

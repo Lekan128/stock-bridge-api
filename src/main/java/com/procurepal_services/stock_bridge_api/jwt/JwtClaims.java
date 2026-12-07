@@ -45,6 +45,12 @@ public final class JwtClaims {
      */
     public static final String CLIENT_TYPE = "clientType";
 
+    /**
+     * The company's currency (V116), so the app writes amounts right when it rebuilds a session from a refreshed token.
+     * Display only: nothing on the server reads it back.
+     */
+    public static final String CURRENCY = "currency";
+
     private JwtClaims() {
     }
 }

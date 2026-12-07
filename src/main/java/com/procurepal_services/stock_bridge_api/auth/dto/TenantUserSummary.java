@@ -32,5 +32,8 @@ public record TenantUserSummary(
         String clientName,
         String clientIdentifier,
         boolean platformOwner,
-        ClientType clientType) {
+        ClientType clientType,
+        // The company's currency (V116): the app formats every amount with it and keeps it with the session, so it
+        // knows it offline. Fixed after signup.
+        String currency) {
 }

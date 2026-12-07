@@ -24,6 +24,16 @@ public class ClientSignupController {
     private final VisitorDemoService visitorDemoService;
     private final BusinessIds businessIds;
     private final BusinessIdCheckLimiter businessIdCheckLimiter;
+    private final com.procurepal_services.stock_bridge_api.currency.SignupCurrencies signupCurrencies;
+
+    /** The currencies signup offers (V116), Naira first. With only Naira, the form shows no currency at all. */
+    public record SignupCurrenciesResponse(java.util.List<String> currencies) {
+    }
+
+    @org.springframework.web.bind.annotation.GetMapping("/signup/currencies")
+    public SignupCurrenciesResponse signupCurrencies() {
+        return new SignupCurrenciesResponse(signupCurrencies.offered());
+    }
 
     /** Whether the Business ID the form shows is free, with free ones to pick when it isn't. */
     @PostMapping("/signup/business-id")

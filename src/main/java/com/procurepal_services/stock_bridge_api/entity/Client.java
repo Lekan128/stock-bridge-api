@@ -103,6 +103,15 @@ public class Client {
     private ClientType clientType = ClientType.COMPANY;
 
     /**
+     * The company's currency (V116), an ISO code: "NGN", "RWF". Picked once at signup from the currencies SuperAdmin
+     * has turned on, and never changed in the app; SuperAdmin can fix a wrong pick only before any money is recorded
+     * (CompanyCurrency). It travels with the sign-in, so every screen knows it offline.
+     */
+    @Builder.Default
+    @Column(nullable = false, length = 3)
+    private String currency = com.procurepal_services.stock_bridge_api.currency.Currencies.NAIRA;
+
+    /**
      * The logo. A company sets its own from Company settings and it appears on its purchase orders;
      * a vendor's is also one of only two things a browsing
      * company sees about a vendor - the other is {@link #name} - alongside their

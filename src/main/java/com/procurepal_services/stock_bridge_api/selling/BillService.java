@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class BillService {
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final NamedParameterJdbcTemplate jdbc;
     private final SaleService saleService;
     private final SalePaymentService salePaymentService;
@@ -313,7 +314,7 @@ public class BillService {
             throw new MadeWithException("Say how much this part is.");
         }
         if (amount.compareTo(left) > 0) {
-            throw new MadeWithException("That's more than is left to pay: " + naira(left) + ".");
+            throw new MadeWithException("That's more than is left to pay: " + com.procurepal_services.stock_bridge_api.currency.Currencies.format(left, companyCurrency.of(clientId)) + ".");
         }
         jdbc.update("""
                 INSERT INTO bill_payments (client_id, bill_id, branch_id, area_id, amount, method, payment_account_id, paid_by)
@@ -369,9 +370,6 @@ public class BillService {
                 new MapSqlParameterSource("id", billId), BigDecimal.class);
     }
 
-    private static String naira(BigDecimal amount) {
-        return "\u20a6" + String.format(java.util.Locale.ENGLISH, "%,.0f", amount);
-    }
 
     /** Closes a bill with nothing left on it - every item came off, or it was opened by mistake. */
     @Transactional

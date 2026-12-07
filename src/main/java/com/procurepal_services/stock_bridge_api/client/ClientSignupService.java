@@ -47,6 +47,7 @@ public class ClientSignupService {
      */
     private final ClientProvisioning clientProvisioning;
     private final BusinessIds businessIds;
+    private final com.procurepal_services.stock_bridge_api.currency.SignupCurrencies signupCurrencies;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final EmailNotificationService emailNotificationService;
@@ -82,6 +83,7 @@ public class ClientSignupService {
         // The Business ID the form showed, typed or made from the name, must be free: a taken one is
         // refused with free ones to pick from, never given a "-2" the owner didn't see (owner, 2026-12-07).
         String slug = businessIds.requireFree(request.name(), normalize(request.clientIdentifier()));
+        String currency = signupCurrencies.requireOffered(request.currency());
 
         Role ownerRole = roleRepository.findByName(TenantRoles.OWNER)
                 .orElseThrow(() -> new IllegalStateException("OWNER role not seeded - run the Flyway migrations"));
@@ -91,6 +93,8 @@ public class ClientSignupService {
                 .slug(slug)
                 .adminContactEmail(email)
                 .phone(whatsapp != null ? whatsapp : typedPhone)
+                // Picked on the form from those SuperAdmin has on (V116); refused before anything is saved if not.
+                .currency(currency)
                 // Not settable at signup on purpose: a self-service tenant cannot
                 // declare itself the marketplace operator, and it cannot grant
                 // itself credit terms. Both default appropriately (false / PREPAID).

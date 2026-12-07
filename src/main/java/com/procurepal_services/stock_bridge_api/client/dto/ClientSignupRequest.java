@@ -40,7 +40,18 @@ public record ClientSignupRequest(
         @Size(max = 500) String website,
         // The browser's visitor-demo key, when the owner signs up from the demo (TRY_THE_DEMO_PLAN.md, version 3):
         // their demo is deleted and the company marked "Tried the demo". Optional.
-        @Size(max = 200) String demoBrowserKey) {
+        @Size(max = 200) String demoBrowserKey,
+        // The company's currency (V116): one SignupCurrencies offers, picked on the form's "Prices in" line. Blank is
+        // Naira, as for every caller from before currencies. Fixed after signup.
+        @Size(max = 3) String currency) {
+
+    /** The form from before currencies (V116): Naira. */
+    public ClientSignupRequest(
+            String name, String clientIdentifier, String adminEmail, String password, String confirmPassword,
+            String phone, UUID setupRequestId, String website, String demoBrowserKey) {
+        this(name, clientIdentifier, adminEmail, password, confirmPassword, phone, setupRequestId, website,
+                demoBrowserKey, null);
+    }
 
     /** The form from before signup could come from the visitor demo. */
     public ClientSignupRequest(

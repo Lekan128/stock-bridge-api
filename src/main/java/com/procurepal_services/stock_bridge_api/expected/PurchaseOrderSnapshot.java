@@ -28,7 +28,16 @@ public record PurchaseOrderSnapshot(
         LocalDate neededBy,
         String note,
         List<Line> lines,
-        java.math.BigDecimal deliveryCharge) {
+        java.math.BigDecimal deliveryCharge,
+        // The buyer's currency when the order was made (V116); absent on orders from before, which were in Naira.
+        String currency) {
+
+    /** The shape before currencies (V116): Naira. */
+    public PurchaseOrderSnapshot(
+            String poNumber, int revision, LocalDate issuedOn, Party buyer, Party supplier, Delivery deliverTo,
+            LocalDate neededBy, String note, List<Line> lines, java.math.BigDecimal deliveryCharge) {
+        this(poNumber, revision, issuedOn, buyer, supplier, deliverTo, neededBy, note, lines, deliveryCharge, null);
+    }
 
     /** The shape before prices. */
     public PurchaseOrderSnapshot(
@@ -52,12 +61,12 @@ public record PurchaseOrderSnapshot(
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
     }
 
-    /** "₦45,000", or "₦45,000.50" when there are kobo. One way of writing money on paper, the page and the message. */
-    public static String naira(java.math.BigDecimal amount) {
-        java.math.BigDecimal value = amount.setScale(2, java.math.RoundingMode.HALF_UP);
-        String whole = String.format(java.util.Locale.ENGLISH, "%,d", value.longValue());
-        int kobo = value.remainder(java.math.BigDecimal.ONE).movePointRight(2).abs().intValue();
-        return "₦" + whole + (kobo == 0 ? "" : String.format(java.util.Locale.ENGLISH, ".%02d", kobo));
+    /**
+     * "₦45,000", or "₦45,000.50" when there are kobo; "RF 45,000". One way of writing money on paper, the page and the
+     * message, in the order's currency.
+     */
+    public String money(java.math.BigDecimal amount) {
+        return com.procurepal_services.stock_bridge_api.currency.Currencies.format(amount, currency);
     }
 
     /** The lines plus delivery. */

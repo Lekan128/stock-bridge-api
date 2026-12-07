@@ -50,6 +50,7 @@ public class JwtService {
                 .claim(JwtClaims.PERMISSIONS, permissionCodes)
                 .claim(JwtClaims.PLATFORM_OWNER, client.isPlatformOwner())
                 .claim(JwtClaims.CLIENT_TYPE, ClientType.orDefault(client.getClientType()).name())
+                .claim(JwtClaims.CURRENCY, client.getCurrency())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(properties.accessTokenExpirationMs())))
                 .signWith(signingKey)

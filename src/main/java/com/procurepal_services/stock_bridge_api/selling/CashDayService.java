@@ -37,6 +37,7 @@ public class CashDayService {
     /** How long after a close the owner's email waits - and "Count again" stays open. */
     static final java.time.Duration EMAIL_AFTER = java.time.Duration.ofMinutes(15);
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final NamedParameterJdbcTemplate jdbc;
     private final StockWritePermissionGuard permissions;
     private final EmailDispatcher emailDispatcher;
@@ -307,24 +308,25 @@ public class CashDayService {
     private EmailMessage closeEmail(List<String> to, Map<String, Object> day, Figures figures) {
         String place = day.get("area_name") != null ? (String) day.get("area_name") : (String) day.get("branch_name");
         BigDecimal counted = (BigDecimal) day.get("counted");
+        String currency = companyCurrency.of((UUID) day.get("client_id"));
         BigDecimal difference = counted.subtract(figures.expected());
         String verdict = difference.signum() == 0 ? "cash matched"
-                : difference.signum() < 0 ? "cash " + naira(difference.negate()) + " short" : "cash " + naira(difference) + " over";
+                : difference.signum() < 0 ? "cash " + money(difference.negate(), currency) + " short" : "cash " + money(difference, currency) + " over";
         String who = day.get("closed_by_name") == null ? "Someone" : (String) day.get("closed_by_name");
         StringBuilder text = new StringBuilder();
         text.append(who).append(" closed the ").append(place).append(" drawer").append(" at ")
                 .append(toTime(day.get("closed_at")).atZoneSameInstant(LAGOS).toLocalTime().withSecond(0).withNano(0)).append(".\n\n");
-        text.append("Cash should be ").append(naira(figures.expected())).append(": ")
-                .append(Boolean.TRUE.equals(day.get("float_skipped")) ? "no starting cash" : naira((BigDecimal) day.get("float_amount")) + " to start")
-                .append(" + ").append(naira(figures.cashSales())).append(" cash sales")
-                .append(figures.moneyOut().signum() > 0 ? " - " + naira(figures.moneyOut()) + " taken out" : "").append(".\n");
-        text.append("Counted: ").append(naira(counted)).append(day.get("recounted_at") != null ? " (counted again)" : "").append(".\n\n");
-        text.append("Sales: ").append(figures.salesCount()).append(" · ").append(naira(figures.salesAmount())).append(".\n");
+        text.append("Cash should be ").append(money(figures.expected(), currency)).append(": ")
+                .append(Boolean.TRUE.equals(day.get("float_skipped")) ? "no starting cash" : money((BigDecimal) day.get("float_amount"), currency) + " to start")
+                .append(" + ").append(money(figures.cashSales(), currency)).append(" cash sales")
+                .append(figures.moneyOut().signum() > 0 ? " - " + money(figures.moneyOut(), currency) + " taken out" : "").append(".\n");
+        text.append("Counted: ").append(money(counted, currency)).append(day.get("recounted_at") != null ? " (counted again)" : "").append(".\n\n");
+        text.append("Sales: ").append(figures.salesCount()).append(" · ").append(money(figures.salesAmount(), currency)).append(".\n");
         for (Map<String, Object> other : figures.otherPayments()) {
-            text.append(other.get("label")).append(": ").append(naira((BigDecimal) other.get("amount"))).append("\n");
+            text.append(other.get("label")).append(": ").append(money((BigDecimal) other.get("amount"), currency)).append("\n");
         }
         for (Map<String, Object> out : figures.outs()) {
-            text.append("Taken out: ").append(naira((BigDecimal) out.get("amount"))).append(" · ").append(out.get("what")).append("\n");
+            text.append("Taken out: ").append(money((BigDecimal) out.get("amount"), currency)).append(" · ").append(out.get("what")).append("\n");
         }
         String subject = who + " closed the " + place + " · " + verdict;
         String html = "<div style=\"font-family:sans-serif;font-size:14px;line-height:1.5\">"
@@ -495,8 +497,9 @@ public class CashDayService {
         return OffsetDateTime.parse(value.toString());
     }
 
-    private static String naira(BigDecimal amount) {
-        return "₦" + String.format("%,.0f", amount);
+    /** "₦3,700", "RF 3,700": in the company's currency (V116). */
+    private static String money(BigDecimal amount, String currency) {
+        return com.procurepal_services.stock_bridge_api.currency.Currencies.format(amount, currency);
     }
 
     private static String escape(String text) {
