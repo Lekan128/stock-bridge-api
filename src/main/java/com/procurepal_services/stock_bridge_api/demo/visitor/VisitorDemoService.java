@@ -254,7 +254,12 @@ public class VisitorDemoService {
                 return false;
             }
             jdbc.update("""
-                    UPDATE clients SET tried_demo = TRUE
+                    UPDATE clients SET tried_demo = TRUE,
+                        -- Set-up's step 1 (V117) starts with the kind of demo they tried already picked.
+                        business_kind = coalesce(business_kind, (
+                            SELECT v.kind FROM demo_visits v
+                            WHERE v.browser_key_hash = :browser AND v.started_at IS NOT NULL AND v.kind IN ('RESTAURANT', 'SHOP')
+                            ORDER BY v.started_at DESC LIMIT 1))
                     WHERE id = (SELECT client_id FROM users WHERE id = :owner) AND NOT is_demo
                     """, params);
             boolean endedOne = false;

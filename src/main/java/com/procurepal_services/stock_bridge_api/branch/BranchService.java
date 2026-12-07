@@ -317,7 +317,8 @@ public class BranchService {
             // dispatch read one figure, and a second branch would split it. Phase 5 builds that.
             return false;
         }
-        return "open".equalsIgnoreCase(rollout) || client.isBranchesEnabled();
+        // A company that signed up with set-up (V117) may add branches whatever the pilot says (owner, 2026-12-07).
+        return "open".equalsIgnoreCase(rollout) || client.isBranchesEnabled() || client.getSetupStep() != null;
     }
 
     /** Support letting a company into the pilot, or taking it out (it keeps any branches it has). */

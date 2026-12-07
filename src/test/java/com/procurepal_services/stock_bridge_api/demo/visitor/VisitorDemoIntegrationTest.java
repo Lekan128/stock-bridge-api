@@ -588,6 +588,9 @@ class VisitorDemoIntegrationTest {
         assertThat(own.tokens().accessToken()).isNotBlank();
         assertThat(jdbc.queryForObject("SELECT tried_demo FROM clients WHERE slug = ?", Boolean.class,
                 own.user().clientIdentifier())).isTrue();
+        // Set-up's step 1 (V117) starts with the kind of demo they tried already picked.
+        assertThat(jdbc.queryForObject("SELECT business_kind FROM clients WHERE slug = ?", String.class,
+                own.user().clientIdentifier())).isEqualTo("RESTAURANT");
         Map<String, Object> after = status(browser);
         assertThat(after.get("state")).isEqualTo("ENDED");
         assertThat(after.get("endedHow")).isEqualTo("SIGNED_UP");

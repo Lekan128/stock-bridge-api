@@ -190,6 +190,32 @@ public class Client {
     private boolean branchesEnabled;
 
     /**
+     * What kind of business it is (V117): RESTAURANT (restaurant, hotel or bar) or SHOP (shop, supermarket or other).
+     * Said at set-up step 1, or carried from the visitor demo it signed up from. Null when never said.
+     */
+    @Column(name = "business_kind", length = 12)
+    private String businessKind;
+
+    /**
+     * Where set-up after signup stands (V117, SetupService): null for a company from before set-up (it never sees it),
+     * 1 to 3 for the step it is on, 4 once finished. A company that has it is a new company: selling and several
+     * branches are open to it whatever the pilots say (owner, 2026-12-07).
+     */
+    @Column(name = "setup_step")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)
+    private Integer setupStep;
+
+    /** Set-up's step 3 was skipped (V117): the checklist shows "Choose what you use". */
+    @Column(name = "features_unchosen", nullable = false)
+    @Builder.Default
+    private boolean featuresUnchosen = false;
+
+    /** Charges and taxes switched on at set-up (V117): the checklist shows "Set your charges and taxes" until a rate is set. */
+    @Column(name = "charges_wanted", nullable = false)
+    @Builder.Default
+    private boolean chargesWanted = false;
+
+    /**
      * A demo company prospects share (V86). Nothing leaves it - no supplier emails, orders or
      * payments - SuperAdmin's platform totals leave it out, and SuperAdmin can wipe and refill it.
      */

@@ -95,6 +95,9 @@ public class ClientSignupService {
                 .phone(whatsapp != null ? whatsapp : typedPhone)
                 // Picked on the form from those SuperAdmin has on (V116); refused before anything is saved if not.
                 .currency(currency)
+                // Set-up after signup (V117) opens at step 1; it is also what opens selling and branches to a new
+                // company whatever the pilots say.
+                .setupStep(1)
                 // Not settable at signup on purpose: a self-service tenant cannot
                 // declare itself the marketplace operator, and it cannot grant
                 // itself credit terms. Both default appropriately (false / PREPAID).
