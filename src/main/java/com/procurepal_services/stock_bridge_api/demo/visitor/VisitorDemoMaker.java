@@ -26,6 +26,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -36,10 +38,13 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Not through signup: signup sends a welcome email, books a setup request and counts as a new company. Nothing of
  * that may happen for a demo, and here nothing can, because the company is a demo before its first row is written.
  *
- * <p>Two steps, two transactions. The company and its {@code visitor_demos} row (FILLING) first: the database lets
- * only one FILLING row exist, so a second server instance mid-deploy can't fill at the same time. Then the fill, which
- * marks it READY in the same transaction. A fill that fails, or that a restart cuts off, leaves a FILLING row whose
- * company is empty or half-made; {@link VisitorDemoService#tick} ends and deletes it.
+ * <p>The company and its {@code visitor_demos} row (FILLING) first, in a transaction of their own: the database lets
+ * only one FILLING row exist, so a second server instance mid-deploy can't fill at the same time. Then the fill, in
+ * pieces: a commit after each setup step and each day of sample data ({@link DemoSeeder.Progress}), and READY in the
+ * last one. Before 2026-12-07 the fill was one transaction; on production it ran 40+ minutes, held the clients table
+ * all that time and kept a migration (V114) out until the deploy failed. Nobody sees a half-filled demo: visitors are
+ * only given READY ones. A fill that fails, or that a restart cuts off, leaves a FILLING row whose company is empty or
+ * half-made; {@link VisitorDemoService#tick} ends and deletes it.
  */
 @Slf4j
 @Component
@@ -123,33 +128,113 @@ public class VisitorDemoMaker {
             return null;
         }
         UUID clientId = made.clientId();
+        Pieces pieces = new Pieces(clientId);
         try {
-            DemoSeeder.Result result = transactions.execute(tx -> tenantScopeExecutor.callAs(clientId, () -> {
-                // Held for the whole fill. If this server stops, Postgres drops it with the connection, and the
-                // keeper sees at once that nobody is filling this demo (VisitorDemoService.tick).
-                jdbc.execute("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lock, hashtext(:clientId))) held",
-                        new MapSqlParameterSource("lock", FILL_LOCK).addValue("clientId", clientId.toString()),
-                        statement -> statement.execute());
+            DemoSeeder.Result result = PushService.quietly(() -> {
+                pieces.begin();
                 // Played back quietly: tickets and requests in the sample data never reach a phone.
-                DemoSeeder.Result seeded = PushService.quietly(() -> kind == VisitorDemoKind.SHOP
-                        ? demoShopSeeder.seed(clientId, made.ownerId(), message -> step = message)
-                        : demoSeeder.seed(clientId, made.ownerId(), message -> step = message));
-                // clock_timestamp(), not now(): now() is when this long transaction began, which would make every
-                // fill look instant and the waiting page's "about N min" always 1.
+                DemoSeeder.Result seeded = kind == VisitorDemoKind.SHOP
+                        ? demoShopSeeder.seed(clientId, made.ownerId(), pieces)
+                        : demoSeeder.seed(clientId, made.ownerId(), pieces);
+                pieces.stillWanted();
+                // clock_timestamp(), not now(): now() is when this piece's transaction began.
                 jdbc.update("""
                         UPDATE visitor_demos SET state = 'READY', ready_at = clock_timestamp()
                         WHERE client_id = :clientId AND state = 'FILLING'
                         """, new MapSqlParameterSource("clientId", clientId));
+                pieces.commit();
                 return seeded;
-            }));
-            log.info("Visitor demo {} ({}) ready in {} s: {}", clientId, kind,
-                    java.time.Duration.between(startedAt, OffsetDateTime.now()).toSeconds(), result);
+            });
+            long seconds = java.time.Duration.between(startedAt, OffsetDateTime.now()).toSeconds();
+            if (seconds > SLOW_FILL.toSeconds()) {
+                log.warn("Visitor demo {} ({}) took {} s to fill, over {} min: {}", clientId, kind, seconds,
+                        SLOW_FILL.toMinutes(), result);
+            } else {
+                log.info("Visitor demo {} ({}) ready in {} s: {}", clientId, kind, seconds, result);
+            }
             return clientId;
+        } catch (FillStopped e) {
+            pieces.rollback();
+            log.info("Visitor demo {} was given up on while filling; stopped, and it will be deleted", clientId);
+            return null;
         } catch (Exception e) {
+            pieces.rollback();
             log.error("Visitor demo {} could not be filled; it will be deleted", clientId, e);
             jdbc.update("UPDATE visitor_demos SET state = 'ENDING' WHERE client_id = :clientId AND state = 'FILLING'",
                     new MapSqlParameterSource("clientId", clientId));
             return null;
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /** A fill longer than this is logged as a warning: on production one should take minutes. */
+    static final java.time.Duration SLOW_FILL = java.time.Duration.ofMinutes(5);
+
+    /** The keeper gave up on this fill (VisitorDemoService#tick): it stops at its next checkpoint. */
+    static final class FillStopped extends RuntimeException {
+        FillStopped() {
+            super("The visitor demo is no longer FILLING", null, false, false);
+        }
+    }
+
+    /**
+     * One fill's transactions, a commit at each checkpoint. Each piece holds the fill lock while it runs and each
+     * checkpoint notes the time ({@code fill_seen_at}), so the keeper can tell a live fill from one whose server
+     * stopped: dead only when nobody holds the lock and it hasn't been seen for a minute.
+     */
+    private final class Pieces implements DemoSeeder.Progress {
+
+        private final UUID clientId;
+        private final PlatformTransactionManager manager = transactions.getTransactionManager();
+        private TransactionStatus current;
+
+        Pieces(UUID clientId) {
+            this.clientId = clientId;
+        }
+
+        @Override
+        public void accept(String message) {
+            step = message;
+        }
+
+        @Override
+        public void checkpoint() {
+            stillWanted();
+            commit();
+            begin();
+        }
+
+        void begin() {
+            current = manager.getTransaction(transactions);
+            tenantScopeExecutor.scopeCurrentTransaction(clientId);
+            jdbc.execute("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lock, hashtext(:clientId))) held",
+                    new MapSqlParameterSource("lock", FILL_LOCK).addValue("clientId", clientId.toString()),
+                    statement -> statement.execute());
+        }
+
+        /** Notes that the fill is alive, and stops it if the keeper has given up on it. */
+        void stillWanted() {
+            int seen = jdbc.update("""
+                    UPDATE visitor_demos SET fill_seen_at = clock_timestamp()
+                    WHERE client_id = :clientId AND state = 'FILLING'
+                    """, new MapSqlParameterSource("clientId", clientId));
+            if (seen == 0) {
+                throw new FillStopped();
+            }
+        }
+
+        void commit() {
+            TransactionStatus done = current;
+            current = null;
+            manager.commit(done);
+        }
+
+        void rollback() {
+            if (current != null && !current.isCompleted()) {
+                manager.rollback(current);
+            }
+            current = null;
         }
     }
 

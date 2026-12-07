@@ -242,6 +242,49 @@ class VisitorDemoIntegrationTest {
     }
 
     @Test
+    void aFillBetweenTwoPiecesIsLeftAlone() {
+        // Half an hour in, its lock free for the moment between two commits, but seen a moment ago: alive.
+        UUID filling = maker.makeEmpty(VisitorDemoKind.RESTAURANT);
+        jdbc.update("UPDATE visitor_demos SET state = 'FILLING', created_at = now() - interval '30 minutes', "
+                + "fill_seen_at = now() - interval '5 seconds' WHERE client_id = ?", filling);
+        service.tick();
+        assertThat(jdbc.queryForObject("SELECT state FROM visitor_demos WHERE client_id = ?", String.class, filling))
+                .isEqualTo("FILLING");
+        // Not seen for over a minute, and nobody holds its lock: its server stopped.
+        jdbc.update("UPDATE visitor_demos SET fill_seen_at = now() - interval '2 minutes' WHERE client_id = ?", filling);
+        service.tick();
+        assertThat(count("SELECT count(*) FROM clients WHERE id = '" + filling + "'")).isZero();
+    }
+
+    /**
+     * A real fill commits as it goes, so it never holds the company's tables for long (2026-12-07: one 40-minute
+     * transaction kept a migration out until the deploy failed), and stops at its next checkpoint once given up on.
+     */
+    @Test
+    void aFillCommitsAsItGoesAndStopsWhenGivenUpOn() throws Exception {
+        var running = java.util.concurrent.CompletableFuture.supplyAsync(() -> maker.make(VisitorDemoKind.SHOP));
+        UUID demo = null;
+        long giveUpAt = System.nanoTime() + java.time.Duration.ofMinutes(3).toNanos();
+        while (demo == null && System.nanoTime() < giveUpAt) {
+            // Read from outside the fill: only what it has committed shows.
+            demo = jdbc.queryForList("""
+                    SELECT d.client_id FROM visitor_demos d
+                    WHERE d.state = 'FILLING' AND d.fill_seen_at IS NOT NULL
+                      AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.client_id = d.client_id)
+                    """, UUID.class).stream().findFirst().orElse(null);
+            if (demo == null) {
+                Thread.sleep(500);
+            }
+        }
+        assertThat(demo).as("a fill whose first days are committed while it is still going").isNotNull();
+
+        jdbc.update("UPDATE visitor_demos SET state = 'ENDING' WHERE client_id = ?", demo);
+        assertThat(running.get(2, java.util.concurrent.TimeUnit.MINUTES)).isNull();
+        service.tick();
+        assertThat(count("SELECT count(*) FROM clients WHERE id = '" + demo + "'")).isZero();
+    }
+
+    @Test
     void visitsAreCountedIntoTheDayAndDeletedADayAfterTheyEnd() {
         // Two days ago, Lagos time: one opened straight away and ended after 40 minutes, one waited 5 minutes then
         // sat unused, one left the waiting page. Today: one still in its first day after ending, kept.

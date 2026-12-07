@@ -48,8 +48,12 @@ public class VisitorDemoService {
     static final Duration WAITING_GONE_AFTER = Duration.ofMinutes(2);
     /** An older waiting visitor keeps their place in line only while their page is still asking. */
     static final Duration STILL_WAITING = Duration.ofSeconds(30);
-    /** A fill left FILLING this long was cut off (a restart, a deploy); it is ended and deleted. */
-    static final Duration STALE_FILL = Duration.ofMinutes(40);
+    /**
+     * The most a fill may take, even while it is still going; it stops at its next checkpoint. Not the test of a dead
+     * fill (that is the lock and fill_seen_at, in tick): 40 minutes used to be, and on production it gave up on fills
+     * that were still running and started another, over and over (2026-12-07).
+     */
+    static final Duration STALE_FILL = Duration.ofHours(2);
     /** A visit is kept this long after it ends (the ended page, the per-address limits), then counted and deleted. */
     static final Duration KEEP_VISIT = Duration.ofDays(1);
     /** How often S3 is listed for picture folders left behind (owner, 2026-12-03: hourly was more than needed). */
@@ -417,16 +421,17 @@ public class VisitorDemoService {
                 UPDATE demo_visits SET state = 'ENDED', ended_at = now(), ended_how = 'LEFT'
                 WHERE state = 'WAITING' AND last_poll_at < now() - make_interval(secs => :gone)
                 """, new MapSqlParameterSource("gone", WAITING_GONE_AFTER.toSeconds()));
-        // A fill cut off by a restart or a deploy: its transaction rolled back, but the company and FILLING row
-        // stayed. The filling server holds a lock for the whole fill, and Postgres drops it when that server goes,
-        // so a FILLING demo whose lock is free is nobody's: deleted now, and the next fill starts on this run. The
-        // minute's grace covers the moment between the row being made and the lock being taken. STALE_FILL is the
-        // backstop for a fill that hangs while its server lives.
+        // A fill cut off by a restart or a deploy: its last piece rolled back, but the company, the pieces before
+        // and the FILLING row stayed. The fill commits in pieces (VisitorDemoMaker); each piece holds a lock while it
+        // runs, and each checkpoint notes fill_seen_at. Postgres drops the lock when the server goes, so a fill whose
+        // lock is free and that hasn't been seen for a minute is nobody's: deleted now, and the next fill starts on
+        // this run. The minute covers the moment between two pieces, when the lock is free. STALE_FILL is the
+        // backstop for a fill that runs too long while its server lives: it stops at its next checkpoint.
         jdbc.update("""
                 UPDATE visitor_demos SET state = 'ENDING'
                 WHERE state = 'FILLING'
                   AND (created_at < now() - make_interval(secs => :stale)
-                       OR (created_at < now() - interval '1 minute'
+                       OR (coalesce(fill_seen_at, created_at) < now() - interval '1 minute'
                            AND pg_try_advisory_xact_lock(:lock, hashtext(client_id::text))))
                 """, new MapSqlParameterSource("stale", STALE_FILL.toSeconds())
                         .addValue("lock", VisitorDemoMaker.FILL_LOCK));

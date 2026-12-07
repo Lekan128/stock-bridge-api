@@ -219,7 +219,11 @@ public class DemoResetService {
                         params(clientId).addValue("version", appVersion.current()));
                 return seeded;
             }));
-            log.warn("Demo company {} ({}) reset: {}", slug, clientId, result);
+            long seconds = java.time.Duration.between(startedAt, OffsetDateTime.now()).toSeconds();
+            // One transaction, so nobody sees the demo half-filled: a deploy with a migration waits for it
+            // (MigrationLockTimeout, RetryingMigrations). Said plainly when it ran long (2026-12-07).
+            log.warn("Demo company {} ({}) reset in {} s{}: {}", slug, clientId, seconds,
+                    seconds > 300 ? ", over 5 minutes in one transaction" : "", result);
             statuses.put(clientId, new Status(State.DONE, "Done", startedAt, OffsetDateTime.now(), result, null));
         } catch (Exception e) {
             log.error("Demo reset for {} ({}) failed; nothing was changed", slug, clientId, e);

@@ -37,8 +37,69 @@ class MigrationLockTimeoutIntegrationTest {
     @TempDir
     private Path migrations;
 
+    @Autowired
+    private org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy migrationStrategy;
+
+    @Test
+    void aDeployThatMeetsABusyTableWaitsItOutAndGoesThrough() throws Exception {
+        String schema = "lock_probe_" + UUID.randomUUID().toString().substring(0, 8);
+        Files.writeString(migrations.resolve("V1__add_a_column.sql"),
+                "ALTER TABLE " + schema + ".held ADD COLUMN added TEXT;");
+        try (Connection setup = dataSource.getConnection(); Statement sql = setup.createStatement()) {
+            sql.execute("CREATE SCHEMA " + schema);
+            sql.execute("CREATE TABLE " + schema + ".held (id INT)");
+        }
+        Flyway probe = Flyway.configure().dataSource(dataSource).schemas(schema + "_history")
+                .locations("filesystem:" + migrations).callbacks(new MigrationLockTimeout(Duration.ofSeconds(1))).load();
+        try {
+            Connection longJob = dataSource.getConnection();
+            longJob.setAutoCommit(false);
+            try (Statement read = longJob.createStatement()) {
+                read.executeQuery("SELECT * FROM " + schema + ".held").close();
+            }
+            // The long job ends a few seconds in, while the deploy is waiting between attempts.
+            Thread ender = Thread.ofVirtual().start(() -> {
+                try (longJob) {
+                    Thread.sleep(3_000);
+                    longJob.rollback();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            long started = System.nanoTime();
+            new RetryingMigrations(Duration.ofSeconds(30), Duration.ofSeconds(1)).migrate(probe);
+            ender.join();
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThan(Duration.ofSeconds(2));
+            assertThat(probe.info().current().getVersion().getVersion()).isEqualTo("1");
+        } finally {
+            try (Connection cleanup = dataSource.getConnection(); Statement sql = cleanup.createStatement()) {
+                sql.execute("DROP SCHEMA IF EXISTS " + schema + ", " + schema + "_history CASCADE");
+            }
+        }
+    }
+
+    @Test
+    void anyOtherFailureStopsTheDeployWithoutTryingAgain() throws Exception {
+        String schema = "lock_probe_" + UUID.randomUUID().toString().substring(0, 8);
+        Files.writeString(migrations.resolve("V1__broken.sql"), "ALTER TABLE " + schema + ".missing ADD COLUMN x TEXT;");
+        Flyway probe = Flyway.configure().dataSource(dataSource).schemas(schema + "_history")
+                .locations("filesystem:" + migrations).callbacks(new MigrationLockTimeout(Duration.ofSeconds(1))).load();
+        try {
+            long started = System.nanoTime();
+            assertThatThrownBy(() -> new RetryingMigrations(Duration.ofSeconds(30), Duration.ofSeconds(5)).migrate(probe))
+                    .hasStackTraceContaining("does not exist");
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+        } finally {
+            try (Connection cleanup = dataSource.getConnection(); Statement sql = cleanup.createStatement()) {
+                sql.execute("DROP SCHEMA IF EXISTS " + schema + "_history CASCADE");
+            }
+        }
+    }
+
     @Test
     void theAppsMigrationsRunWithTheLimit() {
+        assertThat(migrationStrategy).isInstanceOf(RetryingMigrations.class);
         assertThat(Arrays.stream(flyway.getConfiguration().getCallbacks()))
                 .anyMatch(MigrationLockTimeout.class::isInstance);
     }
