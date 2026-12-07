@@ -46,6 +46,7 @@ public class ClientSignupService {
      * {@link ClientProvisioning} for what it deliberately does NOT share.
      */
     private final ClientProvisioning clientProvisioning;
+    private final BusinessIds businessIds;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final EmailNotificationService emailNotificationService;
@@ -71,16 +72,16 @@ public class ClientSignupService {
         }
 
         // The email is the owner's username, as it always was. The WhatsApp number, when it is a
-        // Nigerian mobile, is kept in +234 form so the owner can log in with it too, typed any way.
+        // mobile number (Nigerian, or another country's with its code), is kept in E.164 form so the
+        // owner can log in with it too, typed any way.
         String email = normalize(request.adminEmail());
         String typedPhone = normalize(request.phone());
         String whatsapp = typedPhone == null ? null : WhatsAppNumbers.normalise(typedPhone).orElse(null);
         String username = email;
 
-        // A Company ID the shop chose must be free; one we generate never collides.
-        String slug = normalize(request.clientIdentifier()) != null
-                ? clientProvisioning.requireAvailableSlug(request.clientIdentifier(), request.name())
-                : clientProvisioning.generateAvailableSlug(request.name());
+        // The Business ID the form showed, typed or made from the name, must be free: a taken one is
+        // refused with free ones to pick from, never given a "-2" the owner didn't see (owner, 2026-12-07).
+        String slug = businessIds.requireFree(request.name(), normalize(request.clientIdentifier()));
 
         Role ownerRole = roleRepository.findByName(TenantRoles.OWNER)
                 .orElseThrow(() -> new IllegalStateException("OWNER role not seeded - run the Flyway migrations"));

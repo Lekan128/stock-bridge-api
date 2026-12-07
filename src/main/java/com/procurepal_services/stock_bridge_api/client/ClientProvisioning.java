@@ -3,6 +3,7 @@ package com.procurepal_services.stock_bridge_api.client;
 import com.procurepal_services.stock_bridge_api.entity.Branch;
 import com.procurepal_services.stock_bridge_api.repository.BranchRepository;
 import com.procurepal_services.stock_bridge_api.repository.ClientRepository;
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -92,7 +93,7 @@ public class ClientProvisioning {
 
     /**
      * A login slug generated from the company's name, for a signup that didn't choose one
-     * (LANDING_PAGE_PLAN.md §4: the shop is told its Company ID afterwards rather than asked to
+     * (LANDING_PAGE_PLAN.md §4: the shop is told its Business ID afterwards rather than asked to
      * invent one). Never refuses: a taken slug gets {@code -2}, {@code -3} and so on. A race on the
      * same name still lands on {@code uq_clients_slug}, as with {@link #requireAvailableSlug}.
      */
@@ -122,10 +123,21 @@ public class ClientProvisioning {
      * with a message about a constraint rather than about the name that caused it.
      */
     public String slugify(String input) {
-        String normalized = input.trim().toLowerCase(Locale.ROOT)
+        String normalized = slugPart(input);
+        return normalized.isBlank() ? "client-" + UUID.randomUUID() : normalized;
+    }
+
+    /**
+     * {@link #slugify} without the random fallback: empty when nothing is left. Accents come off
+     * first, so "Inzu Café" is {@code inzu-cafe}, not {@code inzu-caf} (the sign-up form's
+     * {@code slugify} does the same, so the ID it shows is the one made here).
+     */
+    public static String slugPart(String input) {
+        return Normalizer.normalize(input.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("^-+|-+$", "");
-        return normalized.isBlank() ? "client-" + UUID.randomUUID() : normalized;
     }
 
     /**

@@ -19,9 +19,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = ClientSignupController.class)
 public class ClientSignupExceptionHandler {
 
+    /** The flat error, plus the taken ID and free ones the form offers instead (BusinessIds). */
+    public record IdentifierTaken(String message, String identifier, java.util.List<String> suggestions) {
+    }
+
     @ExceptionHandler(ClientIdentifierTakenException.class)
-    public ResponseEntity<ApiError> handleIdentifierTaken(ClientIdentifierTakenException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(ex.getMessage()));
+    public ResponseEntity<IdentifierTaken> handleIdentifierTaken(ClientIdentifierTakenException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new IdentifierTaken(ex.getMessage(), ex.getIdentifier(), ex.getSuggestions()));
     }
 
     @ExceptionHandler(SignupThrottledException.class)
