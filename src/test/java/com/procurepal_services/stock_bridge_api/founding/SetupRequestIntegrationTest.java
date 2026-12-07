@@ -102,7 +102,7 @@ class SetupRequestIntegrationTest {
                 "/api/public/setup-requests", Map.of("businessName", "Mama Tee Stores", "whatsapp", "12345"), Map.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody().get("message")).isEqualTo("Enter a Nigerian mobile number, like 0803 123 4567.");
+        assertThat(response.getBody().get("message")).isEqualTo("Enter a WhatsApp number, like 0803 123 4567, or with its country code, like +250 788 123 456.");
     }
 
     @Test

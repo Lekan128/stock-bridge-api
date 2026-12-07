@@ -106,7 +106,9 @@ public class AuthService {
                 person -> typed.equalsIgnoreCase(person.getUsername()),
                 person -> person.getEmail() != null && typed.equalsIgnoreCase(person.getEmail().trim()),
                 person -> person.getPhone() != null && typedNumber.isPresent()
-                        && typedNumber.equals(WhatsAppNumbers.normalise(person.getPhone())));
+                        && typedNumber.equals(WhatsAppNumbers.normalise(person.getPhone())),
+                // A number from another country typed the local way (0788 123 456 for +250 788 123 456).
+                person -> WhatsAppNumbers.sameLocalNumber(typed, person.getPhone()));
         for (Predicate<User> way : ways) {
             List<User> matched = people.stream().filter(way).toList();
             if (matched.size() == 1) {

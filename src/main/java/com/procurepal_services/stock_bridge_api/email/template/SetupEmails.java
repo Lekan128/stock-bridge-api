@@ -73,12 +73,12 @@ public final class SetupEmails {
                         + " with Send us your list. The offer is to load it within 24 hours.")
                 + detailTable(List.of(
                         new Detail("Business", businessName),
-                        new Detail("Company ID", companyId),
+                        new Detail("Business ID", companyId),
                         new Detail("WhatsApp", whatsapp == null || whatsapp.isBlank() ? "Not given" : whatsapp)))
                 + (queueUrl(appBaseUrl).isBlank() ? "" : button("Open the setup queue", queueUrl(appBaseUrl)));
         String text = businessName + " sent " + files + (files == 1 ? " file" : " files")
                 + " with Send us your list. Load it within 24 hours.\n\n"
-                + "Company ID: " + companyId + "\n"
+                + "Business ID: " + companyId + "\n"
                 + "WhatsApp: " + (whatsapp == null || whatsapp.isBlank() ? "Not given" : whatsapp) + "\n"
                 + (queueUrl(appBaseUrl).isBlank() ? "" : "Queue: " + queueUrl(appBaseUrl) + "\n");
         return new EmailMessage(to, "List received: " + businessName,

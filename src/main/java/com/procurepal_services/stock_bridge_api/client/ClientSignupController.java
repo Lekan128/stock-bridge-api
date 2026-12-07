@@ -1,10 +1,12 @@
 package com.procurepal_services.stock_bridge_api.client;
 
 import com.procurepal_services.stock_bridge_api.auth.dto.TenantLoginResponse;
+import com.procurepal_services.stock_bridge_api.client.dto.BusinessIdCheckRequest;
 import com.procurepal_services.stock_bridge_api.client.dto.ClientSignupRequest;
 import com.procurepal_services.stock_bridge_api.demo.visitor.VisitorDemoService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +22,19 @@ public class ClientSignupController {
 
     private final ClientSignupService clientSignupService;
     private final VisitorDemoService visitorDemoService;
+    private final BusinessIds businessIds;
+    private final BusinessIdCheckLimiter businessIdCheckLimiter;
+
+    /** Whether the Business ID the form shows is free, with free ones to pick when it isn't. */
+    @PostMapping("/signup/business-id")
+    public BusinessIds.Check checkBusinessId(
+            @Valid @RequestBody BusinessIdCheckRequest request, HttpServletRequest httpRequest) {
+        Duration wait = businessIdCheckLimiter.tryAcquire(httpRequest.getRemoteAddr());
+        if (!wait.isZero()) {
+            throw new SignupThrottledException(wait);
+        }
+        return businessIds.check(request.name(), request.id(), request.country());
+    }
 
     @PostMapping("/signup")
     public TenantLoginResponse signup(

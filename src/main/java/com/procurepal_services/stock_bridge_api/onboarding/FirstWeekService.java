@@ -36,7 +36,7 @@ public class FirstWeekService {
             + " AND c.created_at > now() - make_interval(days => :days)";
 
     /**
-     * @param search optional: part of a shop's name or Company ID
+     * @param search optional: part of a shop's name or Business ID
      */
     @Transactional(readOnly = true)
     public FirstWeekReport report(int days, int page, int size, String search) {

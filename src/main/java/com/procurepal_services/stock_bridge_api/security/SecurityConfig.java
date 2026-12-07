@@ -52,6 +52,10 @@ public class SecurityConfig {
         "/api/auth/password-reset/check",
         "/api/auth/password-reset/complete",
         "/api/clients/signup",
+        // Whether a Business ID is free, as the sign-up form is typed (BusinessIds). Says only taken
+        // or free - IDs are not secret, staff type them to log in - and is rate limited per address
+        // (BusinessIdCheckLimiter).
+        "/api/clients/signup/business-id",
         // The public "apply to sell on ProcurePaddy" form. Unauthenticated by
         // necessity: an applicant has no account and, if we reject them, never
         // will - a login wall in front of it would mean asking businesses to sign
