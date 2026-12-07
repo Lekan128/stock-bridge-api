@@ -73,6 +73,7 @@ public class DemoResetService {
     private final TransactionTemplate transactions;
     private final TenantScopeExecutor tenantScopeExecutor;
     private final DemoSeeder demoSeeder;
+    private final AppVersion appVersion;
 
     private final DemoWorker demoWorker;
 
@@ -153,6 +154,20 @@ public class DemoResetService {
         return null;
     }
 
+    /**
+     * When the shared demo was last filled, and whether that was an older version of the app than this one (V114).
+     * Never filled since V114 counts as older: it was filled before versions were kept.
+     */
+    public record Filled(OffsetDateTime at, boolean olderVersion) {
+    }
+
+    public Filled filled(UUID clientId) {
+        return jdbc.query("SELECT demo_filled_by, demo_filled_at FROM clients WHERE id = :clientId", params(clientId),
+                (rs, n) -> new Filled(rs.getObject("demo_filled_at", OffsetDateTime.class),
+                        !appVersion.current().equals(rs.getString("demo_filled_by"))))
+                .stream().findFirst().orElse(new Filled(null, true));
+    }
+
     public Status status(UUID clientId) {
         return statuses.get(clientId);
     }
@@ -199,6 +214,9 @@ public class DemoResetService {
                 DemoSeeder.Result seeded = com.procurepal_services.stock_bridge_api.push.PushService.quietly(
                         () -> demoSeeder.seed(clientId, ownerId, message -> step(clientId, startedAt, message)));
                 restorePlaces(clientId, places);
+                // Which version filled it (V114): SuperAdmin says when a later deploy has left it behind.
+                jdbc.update("UPDATE clients SET demo_filled_by = :version, demo_filled_at = clock_timestamp() WHERE id = :clientId",
+                        params(clientId).addValue("version", appVersion.current()));
                 return seeded;
             }));
             log.warn("Demo company {} ({}) reset: {}", slug, clientId, result);

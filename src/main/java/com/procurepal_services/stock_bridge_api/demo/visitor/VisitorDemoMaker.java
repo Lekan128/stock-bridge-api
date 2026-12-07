@@ -1,6 +1,7 @@
 package com.procurepal_services.stock_bridge_api.demo.visitor;
 
 import com.procurepal_services.stock_bridge_api.client.ClientProvisioning;
+import com.procurepal_services.stock_bridge_api.demo.AppVersion;
 import com.procurepal_services.stock_bridge_api.demo.DemoSeeder;
 import com.procurepal_services.stock_bridge_api.demo.DemoShopSeeder;
 import com.procurepal_services.stock_bridge_api.demo.DemoWorker;
@@ -48,6 +49,7 @@ public class VisitorDemoMaker {
     static final String OWNER_EMAIL = "owner@demo.procurepaddy.com";
 
     private final ClientRepository clientRepository;
+    private final AppVersion appVersion;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ClientProvisioning clientProvisioning;
@@ -209,9 +211,10 @@ public class VisitorDemoMaker {
         clientRepository.flush();
         userRepository.flush();
         jdbc.update("""
-                INSERT INTO visitor_demos (client_id, owner_id, state, kind) VALUES (:clientId, :ownerId, 'FILLING', :kind)
+                INSERT INTO visitor_demos (client_id, owner_id, state, kind, filled_by)
+                VALUES (:clientId, :ownerId, 'FILLING', :kind, :version)
                 """, new MapSqlParameterSource("clientId", client.getId()).addValue("ownerId", owner.getId())
-                .addValue("kind", kind.name()));
+                .addValue("kind", kind.name()).addValue("version", appVersion.current()));
         return new Made(client.getId(), owner.getId());
     }
 }
