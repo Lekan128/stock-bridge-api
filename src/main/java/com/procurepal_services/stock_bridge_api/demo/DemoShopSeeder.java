@@ -50,7 +50,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -123,6 +122,14 @@ public class DemoShopSeeder {
     private int writesSinceClear;
 
     /** See {@link DemoSeeder}: the session is emptied every few writes so each stays as fast as the first. */
+    /** The end of one piece of the fill, as in {@link DemoSeeder.Progress}: committed where the caller commits in pieces. */
+    private void checkpoint(DemoSeeder.Progress progress) {
+        entityManager.flush();
+        entityManager.clear();
+        writesSinceClear = 0;
+        progress.checkpoint();
+    }
+
     private void written() {
         if (++writesSinceClear >= 15) {
             entityManager.flush();
@@ -154,7 +161,7 @@ public class DemoShopSeeder {
     record Staff(UUID storekeeper, UUID manager, UUID cashier) {
     }
 
-    public DemoSeeder.Result seed(UUID clientId, UUID ownerId, Consumer<String> progress) {
+    public DemoSeeder.Result seed(UUID clientId, UUID ownerId, DemoSeeder.Progress progress) {
         Random random = new Random(20261205L);
         OffsetDateTime now = OffsetDateTime.now(LAGOS);
         LocalDate firstDay = now.toLocalDate().minusDays(DemoSeeder.DAYS);
@@ -172,6 +179,7 @@ public class DemoShopSeeder {
         Shop yaba = new Shop(yabaId, SECOND_BRANCH, YABA_SHARE);
         setUpAreas(surulere, yaba, clientId, ownerId);
         List<Shop> shops = List.of(surulere, yaba);
+        checkpoint(progress);
 
         surulere.account = paymentAccountService.add(clientId, surulere.branch,
                 new PaymentAccountService.AccountRequest("GTBank", "Demo Supermarket Ltd", "0000031234", true)).id();
@@ -184,6 +192,7 @@ public class DemoShopSeeder {
         surulere.seller = staff.cashier();
         yaba.recorder = staff.manager();
         yaba.seller = staff.manager();
+        checkpoint(progress);
 
         progress.accept("Adding suppliers and products");
         Map<String, UUID> categories = new HashMap<>();
@@ -200,15 +209,18 @@ public class DemoShopSeeder {
         int pictures = 0;
         for (Item item : DemoShopCatalog.ITEMS) {
             products.put(item.key(), createProduct(item, categories, suppliers, ownerId));
+            if (products.size() % 10 == 0) {
+                checkpoint(progress);
+            }
         }
         // Saved and let go of before the pictures are set with SQL, or a held copy writes them back empty (DemoSeeder).
-        entityManager.flush();
-        entityManager.clear();
+        checkpoint(progress);
         for (Item item : DemoShopCatalog.ITEMS) {
             if (item.picture() != null && demoSeeder.attachPicture(clientId, products.get(item.key()), item.picture())) {
                 pictures++;
             }
         }
+        checkpoint(progress);
 
         progress.accept("Playing back " + DemoSeeder.DAYS + " days of the shop");
         Map<String, BigDecimal> stock = new HashMap<>();
@@ -299,13 +311,13 @@ public class DemoShopSeeder {
 
             if (day % 10 == 0) {
                 progress.accept("Playing back " + DemoSeeder.DAYS + " days of the shop (" + date + ")");
-                entityManager.flush();
-                entityManager.clear();
             }
+            checkpoint(progress);
         }
 
         progress.accept("Leaving a few things low");
         leaveLow(yaba, products, stock, random, now.minusHours(2));
+        checkpoint(progress);
 
         progress.accept("Adding purchase orders and a stock request");
         int orders = addOrders(surulere, yaba, products, suppliers, staff, now, ownerId);
@@ -314,6 +326,7 @@ public class DemoShopSeeder {
                         new StockRequestCreateRequest.Line(products.get("noodles"), BigDecimal.valueOf(40), "PIECE"),
                         new StockRequestCreateRequest.Line(products.get("veg-oil"), BigDecimal.valueOf(12), "PIECE"))),
                 ownerId);
+        checkpoint(progress);
 
         progress.accept("Setting the dates");
         entityManager.flush();
