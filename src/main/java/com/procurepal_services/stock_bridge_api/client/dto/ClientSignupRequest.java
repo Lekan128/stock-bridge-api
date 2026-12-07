@@ -16,7 +16,8 @@ import java.util.UUID;
  */
 public record ClientSignupRequest(
         @NotBlank(message = "Enter your business name.") String name,
-        // Optional. Blank means generate one from the name (with -2, -3... if that is taken).
+        // The Business ID. Optional: blank means the one made from the name. Either way a taken one is
+        // refused with suggestions (BusinessIds), never given a number ending.
         String clientIdentifier,
         // Required: the owner's username, and where Procurepaddy writes to the company.
         @NotBlank(message = "Enter your email address.") @Email(message = "Enter a valid email address.") String adminEmail,
@@ -27,7 +28,8 @@ public record ClientSignupRequest(
         // present it must match.
         String confirmPassword,
         // The shop's WhatsApp number. Optional here (older callers send none; the sign-up form
-        // requires it). A Nigerian mobile number is stored in +234 form and logs the owner in too.
+        // requires it). A Nigerian mobile, or another country's number with its code (+250...), is stored
+        // in E.164 form and logs the owner in too.
         @Size(max = 50, message = "That phone number is too long.") String phone,
         // The landing page's setup request this signup follows, from "Create your password"
         // (?setup=). Optional.

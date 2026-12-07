@@ -315,8 +315,8 @@ public final class AccountEmails {
      * using this address, each with its own single-use link. SECURITY, so it reaches
      * an address that was never confirmed - using the link is itself the proof.
      *
-     * <p>It names the Company ID on purpose. People who forget the password usually
-     * forget the Company ID too, and login needs both.
+     * <p>It names the Business ID on purpose. People who forget the password usually
+     * forget the Business ID too, and login needs both.
      */
     public static EmailMessage passwordReset(List<String> to, List<ResetLink> links, String expiresIn) {
         boolean several = links.size() > 1;
@@ -334,12 +334,12 @@ public final class AccountEmails {
         for (ResetLink link : links) {
             body.append(detailTable(List.of(
                             new Detail("Company", link.companyName()),
-                            new Detail("Company ID", link.clientIdentifier()),
+                            new Detail("Business ID", link.clientIdentifier()),
                             new Detail("Log in with", link.login()))))
                     .append(button(several ? "Reset password for " + link.companyName() : "Reset password",
                             link.url()));
             text.append("\nCompany: ").append(link.companyName())
-                    .append("\nCompany ID: ").append(link.clientIdentifier())
+                    .append("\nBusiness ID: ").append(link.clientIdentifier())
                     .append("\nLog in with: ").append(link.login())
                     .append("\n").append(link.url()).append("\n");
         }

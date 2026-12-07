@@ -136,7 +136,7 @@ public class PasswordResetService {
     /**
      * Sets the new password, uses the link up, logs out every other session, and signs
      * the person in - they just proved they read the inbox, and sending them back to a
-     * login form that wants a Company ID they may not remember is the friction this
+     * login form that wants a Business ID they may not remember is the friction this
      * flow exists to remove (owners' decision, 2026-10-06).
      */
     @Transactional
