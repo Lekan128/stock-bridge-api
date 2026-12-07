@@ -66,17 +66,17 @@ public class PurchaseOrderSharing {
             text.append("• ").append(line.productName()).append(": ")
                     .append(line.quantity().stripTrailingZeros().toPlainString()).append(" × ").append(line.comesIn());
             if (priced) {
-                text.append(" at ").append(PurchaseOrderSnapshot.naira(line.price()))
-                        .append(" = ").append(PurchaseOrderSnapshot.naira(line.amount()));
+                text.append(" at ").append(order.money(line.price()))
+                        .append(" = ").append(order.money(line.amount()));
             }
             text.append('\n');
         }
         if (priced) {
             if (order.deliveryCharge() != null) {
                 text.append("Delivery: ").append(order.deliveryCharge().signum() == 0
-                        ? "free" : PurchaseOrderSnapshot.naira(order.deliveryCharge())).append('\n');
+                        ? "free" : order.money(order.deliveryCharge())).append('\n');
             }
-            text.append("Total: ").append(PurchaseOrderSnapshot.naira(order.grandTotal())).append('\n');
+            text.append("Total: ").append(order.money(order.grandTotal())).append('\n');
         }
         text.append('\n');
         StringBuilder when = new StringBuilder();

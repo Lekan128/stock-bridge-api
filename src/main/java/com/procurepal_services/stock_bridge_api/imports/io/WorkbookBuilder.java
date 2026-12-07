@@ -99,7 +99,11 @@ public final class WorkbookBuilder implements AutoCloseable {
         for (int i = 0; i < headers.size(); i++) {
             String name = headers.get(i);
             Cell cell = header.createCell(i);
-            cell.setCellValue(name);
+            // "Price paid for one (₦)" in the company's currency (V116): "(RF)". Only the cell changes; the
+            // constants stay the keys, and the reader drops the bracket anyway (HeaderNames).
+            cell.setCellValue(name.indexOf('\u20a6') < 0 ? name : name.replace("\u20a6",
+                    com.procurepal_services.stock_bridge_api.currency.Currencies.sign(
+                            com.procurepal_services.stock_bridge_api.currency.CompanyCurrency.current())));
             cell.setCellStyle(headerStyle());
             Integer width = widthsByHeader.get(name);
             sheet.setColumnWidth(i, (width == null ? 18 : width) * 256);

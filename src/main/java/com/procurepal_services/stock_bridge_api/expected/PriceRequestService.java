@@ -67,6 +67,7 @@ public class PriceRequestService {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final BigDecimal MAX_PRICE = new BigDecimal("1000000000");
 
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
     private final NamedParameterJdbcTemplate jdbc;
     private final StockInTemplateService stockInTemplateService;
     private final StockWritePermissionGuard permissions;
@@ -549,7 +550,9 @@ public class PriceRequestService {
     /** @param repliesClosed the Reply by day has passed: the page shows what they sent, and takes no more. */
     public record PublicView(String buyerName, String buyerPhone, String buyerLogoUrl, String rfqNumber,
             String supplierName, LocalDate neededBy, LocalDate replyBy, String deliverTo, List<PublicLine> lines,
-            String state, String orderNumber, String orderUrl, PublicReply reply, boolean repliesClosed) {
+            String state, String orderNumber, String orderUrl, PublicReply reply, boolean repliesClosed,
+            // The buyer's currency (V116): the supplier's prices are asked for in it.
+            String currency) {
     }
 
     public record PublicLine(UUID id, String productName, String comesIn, BigDecimal quantity) {
@@ -583,7 +586,7 @@ public class PriceRequestService {
                 replied ? new PublicReply(offset(row.get("replied_at")), lines.stream().map(line -> theirs.get(line.id()))
                         .filter(Objects::nonNull).toList(), charge, date(row.get("can_deliver_on")),
                         (String) row.get("remark"), declined, declined ? null : totalOf(theirs.values(), charge)) : null,
-                repliesClosed(date(row.get("reply_by"))));
+                repliesClosed(date(row.get("reply_by"))), (String) row.get("company_currency"));
     }
 
     /** The page's script ran on their phone: "Opened the link" (a WhatsApp preview never runs it). */
@@ -632,7 +635,7 @@ public class PriceRequestService {
         String title = reply != null && reply.declined()
                 ? vendorName + " can't do " + rfq
                 : vendorName + (changed ? " changed their prices" : " sent prices");
-        String body = rfq + (reply != null && reply.total() != null ? " · " + PurchaseOrderSnapshot.naira(reply.total()) : "")
+        String body = rfq + (reply != null && reply.total() != null ? " · " + com.procurepal_services.stock_bridge_api.currency.Currencies.format(reply.total(), companyCurrency.of(clientId)) : "")
                 + (reply != null && reply.remark() != null ? " · with a note" : "");
         String link = "/app/purchase-orders/rfq/" + requestId;
         for (UUID person : people) {
@@ -649,7 +652,7 @@ public class PriceRequestService {
         }
         Map<String, Object> row = one("""
                 SELECT s.*, r.client_id, r.rfq_number, r.status, r.needed_by, r.reply_by, r.created_by,
-                       v.name AS vendor_name, c.name AS company_name, c.phone AS company_phone, c.logo_url,
+                       v.name AS vendor_name, c.name AS company_name, c.phone AS company_phone, c.logo_url, c.currency AS company_currency,
                        b.name AS branch_name, e.po_number, e.share_token
                 FROM price_request_suppliers s
                 JOIN price_requests r ON r.id = s.request_id

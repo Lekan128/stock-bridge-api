@@ -103,6 +103,15 @@ public class Client {
     private ClientType clientType = ClientType.COMPANY;
 
     /**
+     * The company's currency (V116), an ISO code: "NGN", "RWF". Picked once at signup from the currencies SuperAdmin
+     * has turned on, and never changed in the app; SuperAdmin can fix a wrong pick only before any money is recorded
+     * (CompanyCurrency). It travels with the sign-in, so every screen knows it offline.
+     */
+    @Builder.Default
+    @Column(nullable = false, length = 3)
+    private String currency = com.procurepal_services.stock_bridge_api.currency.Currencies.NAIRA;
+
+    /**
      * The logo. A company sets its own from Company settings and it appears on its purchase orders;
      * a vendor's is also one of only two things a browsing
      * company sees about a vendor - the other is {@link #name} - alongside their
@@ -179,6 +188,32 @@ public class Client {
      */
     @Column(name = "branches_enabled", nullable = false)
     private boolean branchesEnabled;
+
+    /**
+     * What kind of business it is (V117): RESTAURANT (restaurant, hotel or bar) or SHOP (shop, supermarket or other).
+     * Said at set-up step 1, or carried from the visitor demo it signed up from. Null when never said.
+     */
+    @Column(name = "business_kind", length = 12)
+    private String businessKind;
+
+    /**
+     * Where set-up after signup stands (V117, SetupService): null for a company from before set-up (it never sees it),
+     * 1 to 3 for the step it is on, 4 once finished. A company that has it is a new company: selling and several
+     * branches are open to it whatever the pilots say (owner, 2026-12-07).
+     */
+    @Column(name = "setup_step")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)
+    private Integer setupStep;
+
+    /** Set-up's step 3 was skipped (V117): the checklist shows "Choose what you use". */
+    @Column(name = "features_unchosen", nullable = false)
+    @Builder.Default
+    private boolean featuresUnchosen = false;
+
+    /** Charges and taxes switched on at set-up (V117): the checklist shows "Set your charges and taxes" until a rate is set. */
+    @Column(name = "charges_wanted", nullable = false)
+    @Builder.Default
+    private boolean chargesWanted = false;
 
     /**
      * A demo company prospects share (V86). Nothing leaves it - no supplier emails, orders or

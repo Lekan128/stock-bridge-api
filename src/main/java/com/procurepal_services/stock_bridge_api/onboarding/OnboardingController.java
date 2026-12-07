@@ -42,6 +42,12 @@ public class OnboardingController {
         List<Boolean> support = jdbc.queryForList(
                 "SELECT u.is_active FROM users u WHERE u.client_id = :clientId AND u.username = :username",
                 Map.of("clientId", clientId, "username", SupportAccessService.USERNAME), Boolean.class);
+        Map<String, Object> company = jdbc.queryForMap("""
+                SELECT c.setup_step, c.features_unchosen,
+                       c.charges_wanted AND NOT EXISTS (
+                           SELECT 1 FROM branch_charges ch WHERE ch.client_id = c.id AND ch.is_active) AS charges_to_set
+                FROM clients c WHERE c.id = :clientId
+                """, Map.of("clientId", clientId));
         OffsetDateTime createdAt = jdbc.queryForObject(
                 "SELECT created_at FROM clients WHERE id = :clientId", Map.of("clientId", clientId), OffsetDateTime.class);
         List<ProductListFile> files = productLists.files(clientId);
@@ -53,7 +59,10 @@ public class OnboardingController {
                 files,
                 setup.isEmpty() ? null : setup.getFirst(),
                 support.isEmpty() ? null : (support.getFirst() ? "ON" : "OFF"),
-                createdAt);
+                createdAt,
+                company.get("setup_step") == null ? null : ((Number) company.get("setup_step")).intValue(),
+                Boolean.TRUE.equals(company.get("features_unchosen")),
+                Boolean.TRUE.equals(company.get("charges_to_set")));
     }
 
     /** One file of the shop's product list. Owners and anyone who manages products may send it. */

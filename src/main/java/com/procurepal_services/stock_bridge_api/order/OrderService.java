@@ -109,6 +109,10 @@ public class OrderService {
         UUID clientId = requireTenantId();
         demoCompanyGuard.refuseIfDemo(clientId, DemoCompanyGuard.NOTHING_LEAVES);
         Client client = checkoutService.requireClient();
+        String notNaira = MarketplaceCurrency.whyNot(client);
+        if (notNaira != null) {
+            throw new CheckoutNotAllowedException(notNaira);
+        }
         CheckoutService.PricedCart priced = checkoutService.price();
 
         if (!priced.isCheckoutable()) {

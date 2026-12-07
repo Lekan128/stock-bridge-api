@@ -56,6 +56,21 @@ public class SuperAdminClientController {
     private final SellingSettingsService sellingSettingsService;
     private final com.procurepal_services.stock_bridge_api.branch.BranchService branchService;
     private final DemoResetService demoResetService;
+    private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
+
+    /** Fixing a wrong currency picked at signup (V116): only before any prices, stock, sales or orders. */
+    public record CurrencyChangeRequest(@jakarta.validation.constraints.NotBlank String currency,
+            @jakarta.validation.constraints.Size(max = 500) String reason) {
+    }
+
+    @PutMapping("/{id}/currency")
+    public SuperAdminClientDetail changeCurrency(
+            @PathVariable UUID id,
+            @Valid @RequestBody CurrencyChangeRequest request,
+            @AuthenticationPrincipal SuperAdminPrincipal principal) {
+        companyCurrency.change(id, request.currency(), request.reason(), principal.getSuperAdminId());
+        return superAdminClientService.get(id);
+    }
 
     @GetMapping
     public Page<SuperAdminClientSummary> list(

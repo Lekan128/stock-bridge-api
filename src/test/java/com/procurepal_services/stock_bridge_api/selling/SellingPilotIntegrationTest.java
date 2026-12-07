@@ -58,9 +58,16 @@ class SellingPilotIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @Test
     void beforeLaunchACompanyOutsideThePilotIsNotOfferedSellingAndCannotTurnItOn() {
         TenantLoginResponse shop = signup("Not Pilot Co");
+        // A company that signed up with set-up (V117) is offered selling whatever the pilot says (owner, 2026-12-07); the
+        // pilot still holds back the companies from before it.
+        assertThat(settings(shop).available()).as("a new company").isTrue();
+        jdbcTemplate.update("UPDATE clients SET setup_step = NULL WHERE slug = ?", shop.user().clientIdentifier());
         assertThat(settings(shop).available()).isFalse();
         assertThat(put(shop, true).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 

@@ -25,5 +25,11 @@ public record OnboardingStatus(
         List<ProductListFile> files,
         String setupStatus,
         String supportAccess,
-        OffsetDateTime createdAt) {
+        OffsetDateTime createdAt,
+        // Set-up after signup (V117): null for a company without it, 1 to 3 while unfinished ("Finish setting up"), 4 done.
+        Integer setupStep,
+        // Step 3 was skipped: "Choose what you use".
+        boolean featuresUnchosen,
+        // Charges and taxes was switched on and no branch has a rate yet: "Set your charges and taxes".
+        boolean chargesToSet) {
 }
