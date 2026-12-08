@@ -144,6 +144,9 @@ public class SetupService {
         if (sells && SetupFeatures.on(features.countCash())) {
             sellingSettingsService.updateCountsCash(true, userId);
         }
+        if (sells && SetupFeatures.on(features.bills())) {
+            sellingSettingsService.updateKeepsBills(true, SettingChangeSource.SETUP, userId);
+        }
         if (sells && SetupFeatures.on(features.tickets())) {
             branches.forEach(branchId -> tableService.setTickets(clientId, branchId, true));
         }
@@ -156,7 +159,7 @@ public class SetupService {
         client.setFeaturesUnchosen(skipped);
         client.setSetupStep(DONE);
         clientRepository.save(client);
-        // Kept: bills and tables are read from here until they have switches of their own (step 3, part c).
+        // Kept: Tables is read from here until Settings → Features (step 4); Bills has its switch (V118).
         writeAnswers(clientId, new Answers(branchNames(clientId), features));
         log.info("Set-up finished for company {}: kind {}, {} branch(es), step 3 {}", clientId, kind, branches.size(),
                 skipped ? "skipped" : "answered");

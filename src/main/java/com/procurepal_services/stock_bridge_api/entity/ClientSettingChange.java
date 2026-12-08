@@ -38,6 +38,8 @@ public class ClientSettingChange {
     public static final String COUNTS_CASH = "COUNTS_CASH";
     /** "Each branch can have its own prices" (V107). */
     public static final String BRANCH_PRICES = "BRANCH_PRICES";
+    /** "Bills (pay later)" (V118). */
+    public static final String KEEPS_BILLS = "KEEPS_BILLS";
     public static final String CASH_REOPEN_HOURS = "CASH_REOPEN_HOURS";
 
     /** SuperAdmin marking a company as the shared demo, or back (V86). Always SUPPORT, with the reason. */

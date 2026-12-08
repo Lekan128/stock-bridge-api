@@ -477,21 +477,22 @@ public class ProductManagementService {
         // Made here, not kept in stock (V90): only where "Sell things you make" is on, and with nothing about stock.
         boolean madeHere = request.isMadeHere();
         if (madeHere && !clientRepository.findById(tenantId).map(Client::isSellsMadeHere).orElse(false)) {
-            throw new MadeHereException("Turn on \"Sell things you make\" under Company → Selling to add things you make.");
+            throw new MadeHereException("Turn on \"Things you make\" in Settings to add things you make.");
         }
 
         // See CreateProductRequest's "sku is conditionally required" javadoc: whichever branch
         // runs, request.sku() plays no further part below - `sku` is the one value this method
         // actually uses.
+        // Automatic SKUs fill only the blanks (owner, 2026-12-08): a SKU someone typed is kept, so a company's own
+        // codes survive; an empty one is made from the pattern, like RICE-0001.
         String sku;
-        if (productSkuSettingsService.isEnabled(tenantId)) {
+        if (request.sku() != null && !request.sku().isBlank()) {
+            assertSkuAvailable(tenantId, request.sku().trim(), null);
+            sku = request.sku().trim();
+        } else if (productSkuSettingsService.isEnabled(tenantId)) {
             sku = skuGenerationService.generateAndReserveOne(tenantId, request.name());
         } else {
-            if (request.sku() == null || request.sku().isBlank()) {
-                throw new SkuRequiredException();
-            }
-            assertSkuAvailable(tenantId, request.sku(), null);
-            sku = request.sku();
+            throw new SkuRequiredException();
         }
 
         // One lookup answers three questions: initialStatusFor below (moderation), and the two

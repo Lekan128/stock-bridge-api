@@ -175,6 +175,14 @@ public class Client {
     @Builder.Default
     private boolean countsCash = false;
 
+    /**
+     * "Bills (pay later)" (V118, set-up step 3c): Record a sale opens on Bills at a branch with no tables - a bill kept
+     * open for a customer, a room or a group and paid at the end. A branch with tables shows Tables whatever this says.
+     */
+    @Column(name = "keeps_bills", nullable = false)
+    @Builder.Default
+    private boolean keepsBills = false;
+
     /** How long after a close a drawer can be opened again from what was counted (V98); after it, a new day. */
     @Column(name = "cash_reopen_hours", nullable = false)
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)

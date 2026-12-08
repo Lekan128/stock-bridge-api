@@ -53,6 +53,15 @@ public class SellingSettingsController {
         return sellingSettingsService.updateMadeHere(request.on(), principal.getUserId());
     }
 
+    /** "Bills (pay later)" (V118, set-up step 3c): the owner's switch. */
+    @PutMapping("/bills")
+    @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")
+    public SellingSettingsResponse updateKeepsBills(
+            @Valid @RequestBody com.procurepal_services.stock_bridge_api.selling.dto.MadeHereSettingRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sellingSettingsService.updateKeepsBills(request.on(), null, principal.getUserId());
+    }
+
     /** "Count cash at open and close" (V97, selling till Step 13): the owner's switch. */
     @PutMapping("/counts-cash")
     @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")
