@@ -477,7 +477,7 @@ public class ProductManagementService {
         // Made here, not kept in stock (V90): only where "Sell things you make" is on, and with nothing about stock.
         boolean madeHere = request.isMadeHere();
         if (madeHere && !clientRepository.findById(tenantId).map(Client::isSellsMadeHere).orElse(false)) {
-            throw new MadeHereException("Turn on \"Things you make\" in Settings to add things you make.");
+            throw new MadeHereException("Turn on \"Sell things you make\" in Settings to add things you make.");
         }
 
         // See CreateProductRequest's "sku is conditionally required" javadoc: whichever branch
