@@ -67,7 +67,7 @@ class SetupIntegrationTest {
         assertThat(company).containsEntry("business_kind", "RESTAURANT").containsEntry("sells_stock", true)
                 .containsEntry("sells_made_here", true).containsEntry("counts_cash", false)
                 .containsEntry("charges_wanted", true).containsEntry("features_unchosen", false)
-                .containsEntry("branch_prices", false);
+                .containsEntry("branch_prices", false).containsEntry("keeps_bills", true);
         assertThat(jdbc.queryForList("SELECT name FROM branches WHERE client_id = ? ORDER BY is_default DESC", String.class, clientId))
                 .containsExactly("Head Office", "Yaba");
         for (Map<String, Object> branch : jdbc.queryForList("SELECT id, tickets_on FROM branches WHERE client_id = ?", clientId)) {
@@ -75,9 +75,9 @@ class SetupIntegrationTest {
             assertThat(jdbc.queryForList("SELECT name FROM areas WHERE branch_id = ? AND is_active ORDER BY sort_order",
                     String.class, branch.get("id"))).containsExactly("Store", "Kitchen", "Bar");
         }
-        assertThat(jdbc.queryForObject(
-                "SELECT source FROM client_setting_changes WHERE client_id = ? AND setting = 'SELLS_STOCK'", String.class, clientId))
-                .isEqualTo("SETUP");
+        assertThat(jdbc.queryForList(
+                "SELECT setting FROM client_setting_changes WHERE client_id = ? AND source = 'SETUP'", String.class, clientId))
+                .contains("SELLS_STOCK", "KEEPS_BILLS");
         Map<String, Object> checklist = onboarding(owner);
         assertThat(checklist).containsEntry("setupStep", 4).containsEntry("chargesToSet", true)
                 .containsEntry("featuresUnchosen", false);
@@ -97,7 +97,7 @@ class SetupIntegrationTest {
 
         UUID clientId = clientId(owner);
         assertThat(jdbc.queryForMap("SELECT * FROM clients WHERE id = ?", clientId))
-                .containsEntry("business_kind", "SHOP").containsEntry("sells_stock", false)
+                .containsEntry("business_kind", "SHOP").containsEntry("sells_stock", false).containsEntry("keeps_bills", false)
                 .containsEntry("features_unchosen", true).containsEntry("charges_wanted", false);
         assertThat(jdbc.queryForList("SELECT name || ':' || sells FROM areas WHERE client_id = ? AND is_active ORDER BY sort_order",
                 String.class, clientId)).containsExactly("Store:false", "Shop floor:true");
@@ -107,6 +107,45 @@ class SetupIntegrationTest {
         assertThat(restTemplate.exchange("/api/setup/features-seen", HttpMethod.POST, new HttpEntity<>(null, auth(owner)),
                 Void.class).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(onboarding(owner)).containsEntry("featuresUnchosen", false);
+    }
+
+    /** Step 3c (V118): Bills is a company switch, and one name has one open bill at a branch. */
+    @Test
+    void aShopThatKeepsBillsGetsOneOpenBillPerName() {
+        TenantLoginResponse owner = signup("Bola Bar");
+        Map<String, Object> shop = new java.util.HashMap<>(suggested(call(owner, HttpMethod.GET, "/api/setup", null), "SHOP"));
+        assertThat(shop).containsEntry("bills", false);
+        call(owner, HttpMethod.POST, "/api/setup/finish", Map.of("kind", "SHOP", "branches", List.of("Main Shop"), "features", shop));
+        UUID clientId = clientId(owner);
+        assertThat(call(owner, HttpMethod.GET, "/api/company/selling", null)).containsEntry("keepsBills", false);
+
+        Map<String, Object> on = call(owner, HttpMethod.PUT, "/api/company/selling/bills", Map.of("on", true));
+        assertThat(on).containsEntry("keepsBills", true).containsKey("keepsBillsChangedAt");
+        assertThat(jdbc.queryForObject("SELECT source FROM client_setting_changes WHERE client_id = ? AND setting = 'KEEPS_BILLS'",
+                String.class, clientId)).isEqualTo("OWNER");
+
+        UUID branchId = jdbc.queryForObject("SELECT id FROM branches WHERE client_id = ?", UUID.class, clientId);
+        Map<String, Object> tunde = call(owner, HttpMethod.POST, "/api/bills", Map.of("branchId", branchId, "name", "Mr Tunde"));
+        assertThat(tunde).containsEntry("label", "Mr Tunde");
+
+        // Capitals and spaces don't make another name.
+        ResponseEntity<Map> again = restTemplate.exchange("/api/bills", HttpMethod.POST,
+                new HttpEntity<>(Map.of("branchId", branchId, "name", " mr  TUNDE"), auth(owner)), Map.class);
+        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(again.getBody().get("message")).isEqualTo("mr TUNDE already has an open tab. Open it, or use another name.");
+        call(owner, HttpMethod.POST, "/api/bills", Map.of("branchId", branchId, "name", "Takeaway 3"));
+
+        // Once the first is closed, the name is free again.
+        call(owner, HttpMethod.POST, "/api/bills/" + tunde.get("id") + "/close", null);
+        assertThat(call(owner, HttpMethod.POST, "/api/bills", Map.of("branchId", branchId, "name", "Mr Tunde")))
+                .containsEntry("status", "OPEN");
+
+        // Bills is part of selling: with selling off it can't be turned on.
+        call(owner, HttpMethod.PUT, "/api/company/selling/bills", Map.of("on", false));
+        call(owner, HttpMethod.PUT, "/api/company/selling", Map.of("sellsStock", false));
+        ResponseEntity<Map> refused = restTemplate.exchange("/api/company/selling/bills", HttpMethod.PUT,
+                new HttpEntity<>(Map.of("on", true), auth(owner)), Map.class);
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
 
     @Test

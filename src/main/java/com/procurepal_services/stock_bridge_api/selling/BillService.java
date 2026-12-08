@@ -220,6 +220,19 @@ public class BillService {
             throw new MadeWithException("Choose a table, or give the bill a name.");
         } else if (name.length() > 60) {
             throw new MadeWithException("Keep the name to 60 letters.");
+        } else {
+            // Two open bills for one name get mixed up (set-up step 3c; a name's bill is a "tab" on screen): the till offers the open one instead; this
+            // catches two phones naming the same bill at once. Capitals and spaces don't make a name different.
+            jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))",
+                    new MapSqlParameterSource("key", "bill-name:" + request.branchId() + ":" + nameKey(name)));
+            List<UUID> same = jdbc.queryForList("""
+                    SELECT id FROM bills WHERE branch_id = :branchId AND status = 'OPEN' AND table_id IS NULL
+                      AND lower(regexp_replace(name, '\\s+', '', 'g')) = :key
+                    """, new MapSqlParameterSource().addValue("branchId", request.branchId()).addValue("key", nameKey(name)),
+                    UUID.class);
+            if (!same.isEmpty()) {
+                throw new MadeWithException(name + " already has an open tab. Open it, or use another name.");
+            }
         }
         UUID id = UUID.randomUUID();
         // Two phones opening the same free table at once: the second finds the first's bill.
@@ -402,6 +415,11 @@ public class BillService {
                 LEFT JOIN stock_movements c ON c.corrects_movement_id = o.id
                 WHERE bl.bill_id = b.id AND r.id IS NULL AND bl.taken_off IS NULL
             ) x ON TRUE""";
+
+    /** "Mr  Tunde", "mr tunde" and "MrTunde" are one name. */
+    static String nameKey(String name) {
+        return name.replaceAll("\\s+", "").toLowerCase(java.util.Locale.ROOT);
+    }
 
     private static BillSummary summary(ResultSet rs, int n) throws SQLException {
         String table = rs.getString("table_name");

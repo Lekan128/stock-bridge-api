@@ -41,5 +41,9 @@ public record SellingSettingsResponse(
         /** V99: the categories whose products are sides (the till asks which meal each goes with). */
         java.util.List<java.util.UUID> sideCategoryIds,
         /** V107: "Each branch can have its own prices". */
-        boolean branchPrices) {
+        boolean branchPrices,
+        /** V118: "Bills (pay later)" - Record a sale opens on Bills at a branch with no tables. */
+        boolean keepsBills,
+        OffsetDateTime keepsBillsChangedAt,
+        String keepsBillsChangedByName) {
 }
