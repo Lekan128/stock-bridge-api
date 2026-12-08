@@ -451,7 +451,7 @@ public class CashDayService {
 
     private void requireOn(UUID clientId) {
         if (!countsCash(clientId)) {
-            throw new MadeWithException("Counting cash at open and close is off. The owner turns it on in Company settings.");
+            throw new MadeWithException("Counting cash at open and close is off. Your company’s administrator turns it on in Settings.");
         }
     }
 

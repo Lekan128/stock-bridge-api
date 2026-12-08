@@ -54,6 +54,11 @@ public class ClientSignupService {
     private final EmailVerificationService emailVerificationService;
     private final SetupRequestService setupRequestService;
     private final SignupRateLimiter signupRateLimiter;
+    private final com.procurepal_services.stock_bridge_api.product.sku.ProductSkuSettingsService productSkuSettingsService;
+
+    /** app.skus.automatic-at-signup: on in production; off in the local profile the tests run under. */
+    @org.springframework.beans.factory.annotation.Value("${app.skus.automatic-at-signup:true}")
+    private boolean automaticSkusAtSignup;
 
     @Transactional
     public TenantLoginResponse signup(ClientSignupRequest request, String clientIp) {
@@ -119,6 +124,10 @@ public class ClientSignupService {
             // that has nothing to do with branches. V6__marketplace.sql does the
             // equivalent backfill for clients created before this existed.
             clientProvisioning.createDefaultBranch();
+            // Automatic SKUs start on, like RICE-0001 (owner, 2026-12-08): nobody has to make one up.
+            if (automaticSkusAtSignup) {
+                productSkuSettingsService.startOn(client.getId());
+            }
 
             ownerUser = userRepository.save(User.builder()
                     .username(username)
