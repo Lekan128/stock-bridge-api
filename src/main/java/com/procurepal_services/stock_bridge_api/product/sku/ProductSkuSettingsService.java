@@ -36,6 +36,28 @@ public class ProductSkuSettingsService {
                 .orElseGet(ProductSkuSettingsResponse::defaults);
     }
 
+    /** The pattern a new company starts with: the name's first letters and a number, like RICE-0001. */
+    public static final String STARTING_PATTERN = "{NAME:4}-{SEQ:4}";
+
+    /**
+     * A new company starts with automatic SKUs on (owner, 2026-12-08; SETTINGS_WAYFINDING_PLAN.md §5b), so nobody has
+     * to make one up. Only at signup: a company that already chose keeps what it chose. The pattern can be changed at
+     * any time, and a product's own SKU by whoever holds PRODUCT_SKU_OVERRIDE.
+     */
+    @Transactional
+    public void startOn(UUID tenantId) {
+        if (repository.findByClientId(tenantId).isPresent()) {
+            return;
+        }
+        repository.save(ProductSkuSettings.builder()
+                .clientId(tenantId)
+                .enabled(true)
+                .pattern(STARTING_PATTERN)
+                .resetCadence(SkuResetCadence.NEVER)
+                .nextSequence(1)
+                .build());
+    }
+
     /**
      * Upsert. {@link SkuPatternValidator} runs unconditionally, even when {@code enabled=false}
      * is being saved - a tenant should not be able to save a broken pattern and have it only

@@ -77,6 +77,11 @@ app:
     # they are free. "off": nobody may; the switch for hiding the feature without a deploy. Gates adding
     # only, never a stock write.
     rollout: ${AREAS_ROLLOUT:open}
+  skus:
+    # SETTINGS_WAYFINDING_PLAN.md §5b (owner, 2026-12-08): a new company starts with automatic SKUs on, like
+    # RICE-0001, so nobody has to make one up. false: it starts off, as before - the switch for undoing that without a
+    # deploy. Only signup reads it; a company's own choice is never changed.
+    automatic-at-signup: ${AUTOMATIC_SKUS_AT_SIGNUP:true}
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:900000}

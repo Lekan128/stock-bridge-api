@@ -194,6 +194,37 @@ public class SellingSettingsService {
     }
 
     /**
+     * The owner turning "Tabs (pay later)" on or off (V118, set-up step 3c); set-up turns it on with {@code SETUP}.
+     * Needs selling on to turn it on. Bills already open stay open either way: turning it off only takes Bills off
+     * Record a sale at a branch with no tables.
+     */
+    @Transactional
+    public SellingSettingsResponse updateKeepsBills(boolean on, SettingChangeSource source, UUID actingUserId) {
+        Client client = currentClient();
+        if (on && !client.isSellsStock()) {
+            throw new SellingNotAvailableException("Turn on selling first: a tab is paid as a sale.");
+        }
+        if (client.isKeepsBills() != on) {
+            User actor = userRepository.findById(actingUserId).orElse(null);
+            client.setKeepsBills(on);
+            clientRepository.save(client);
+            changeRepository.save(ClientSettingChange.builder()
+                    .clientId(client.getId())
+                    .setting(ClientSettingChange.KEEPS_BILLS)
+                    .oldValue(Boolean.toString(!on))
+                    .newValue(Boolean.toString(on))
+                    .source(source == null ? SettingChangeSource.OWNER : source)
+                    .changedBy(actingUserId)
+                    .changedByKind(ChangedByKind.TENANT_USER)
+                    .changedByUsername(actor == null ? "unknown" : actor.getUsername())
+                    .changedAt(OffsetDateTime.now())
+                    .build());
+            log.info("Bills (pay later) {} for client={} via {} by {}", on ? "on" : "off", client.getId(), source, actingUserId);
+        }
+        return responseFor(client);
+    }
+
+    /**
      * "Each branch can have its own prices" (V107, BRANCH_PRICES_PLAN.md). On: every branch shares a copy of today's
      * prices to start. Off: every branch uses {@code useBranchId}'s prices (the main branch's when absent); each
      * branch's are kept for when it's on again.
@@ -353,6 +384,9 @@ public class SellingSettingsService {
         ClientSettingChange countsCash = changeRepository
                 .findFirstByClientIdAndSettingOrderByChangedAtDesc(client.getId(), ClientSettingChange.COUNTS_CASH)
                 .orElse(null);
+        ClientSettingChange keepsBills = changeRepository
+                .findFirstByClientIdAndSettingOrderByChangedAtDesc(client.getId(), ClientSettingChange.KEEPS_BILLS)
+                .orElse(null);
         return new SellingSettingsResponse(
                 client.isSellsStock(),
                 sellingPolicy.canChooseToSellStock(client),
@@ -371,7 +405,10 @@ public class SellingSettingsService {
                 client.getCashReopenHours(),
                 jdbc.queryForList("SELECT id FROM company_categories WHERE client_id = :id AND goes_with_meal",
                         new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", client.getId()), java.util.UUID.class),
-                client.isBranchPrices());
+                client.isBranchPrices(),
+                client.isKeepsBills(),
+                keepsBills == null ? null : keepsBills.getChangedAt(),
+                keepsBills == null ? null : changedByName(keepsBills));
     }
 
     // ---------------------------------------------------------------- old prices (section 4.6.3)

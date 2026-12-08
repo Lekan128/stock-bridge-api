@@ -103,6 +103,9 @@ class QuickModeTabsIntegrationTest {
         assertThat(me(waiter).startsInQuickMode()).isTrue();
         assertThat(me(waiter).quickModeTabs()).containsExactly("tables", "tickets", "sell");
         assertThat(put(waiter, List.of("tables", "sell"), ProfileResponse.class).getBody().quickModeTabs()).containsExactly("tables", "sell");
+        // Bills (step 3c) is its own button, kept right after Tables.
+        assertThat(put(waiter, List.of("sell", "bills", "tables"), ProfileResponse.class).getBody().quickModeTabs())
+                .containsExactly("tables", "bills", "sell");
         assertThat(me(waiter).startsInQuickMode()).isTrue();
     }
 

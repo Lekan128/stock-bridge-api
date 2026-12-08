@@ -54,6 +54,10 @@ app:
     rollout: ${SELLING_ROLLOUT:open}
   branches:
     rollout: ${MULTI_BRANCH_ROLLOUT:open}
+  skus:
+    # Off here, so the tests' companies type their own SKUs as they always have; ClientSignupIntegrationTest turns
+    # it on to check signup. Run locally with AUTOMATIC_SKUS_AT_SIGNUP=true to see what production does.
+    automatic-at-signup: ${AUTOMATIC_SKUS_AT_SIGNUP:false}
   jwt:
     # Dev-only placeholder, >=32 bytes (HS256 minimum). Never used outside local/docker.
     secret: ${JWT_SECRET:local-dev-only-jwt-signing-secret-do-not-use-in-prod}
