@@ -557,6 +557,13 @@ public class ProductManagementService {
         List<String> warnings = new ArrayList<>();
         if (hasContent(image)) {
             applyImage(product, image, warnings);
+        } else if (request.photoFromProductId() != null) {
+            // "Add another like this" (GADGET_SELLERS_PLAN.md §5): the same stored photo, by its URL, and only from this
+            // company's own products. Removing a photo later only clears that product's URL, so sharing one is safe.
+            productRepository.findById(request.photoFromProductId())
+                    .filter(source -> tenantId.equals(source.getClientId()))
+                    .map(Product::getImageUrl)
+                    .ifPresent(product::setImageUrl);
         }
 
         // Flushed, not merely saved: request.initialVendor() below (when present) writes a
