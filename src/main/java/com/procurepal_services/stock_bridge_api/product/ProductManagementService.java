@@ -91,6 +91,7 @@ public class ProductManagementService {
     private final com.procurepal_services.stock_bridge_api.branch.BranchStockService branchStockService;
     private final com.procurepal_services.stock_bridge_api.branch.BranchAccessService branchAccessService;
     private final com.procurepal_services.stock_bridge_api.product.category.CompanyCategoryService companyCategoryService;
+    private final com.procurepal_services.stock_bridge_api.product.group.ProductGroupService productGroupService;
     private final com.procurepal_services.stock_bridge_api.repository.CompanyCategoryRepository companyCategoryRepository;
     private final ProductRepository productRepository;
     private final com.procurepal_services.stock_bridge_api.repository.ClientRepository clientRepository;
@@ -543,6 +544,7 @@ public class ProductManagementService {
                 // by anything - see ProductModerationRules.
                 .approvalStatus(ProductModerationRules.initialStatusFor(owner))
                 .companyCategory(request.categoryId() == null ? null : companyCategoryService.require(request.categoryId()))
+                .productGroup(request.groupId() == null ? null : productGroupService.require(request.groupId()))
                 .build();
         product.setUsedInUnit(usedInUnit(product, request.usedInUnit()));
         product.setCountIn(new ArrayList<>(countIn(product, request.countIn())));
@@ -849,6 +851,11 @@ public class ProductManagementService {
             product.setCompanyCategory(null);
         } else if (request.categoryId() != null) {
             product.setCompanyCategory(companyCategoryService.require(request.categoryId()));
+        }
+        if (Boolean.TRUE.equals(request.clearGroup())) {
+            product.setProductGroup(null);
+        } else if (request.groupId() != null) {
+            product.setProductGroup(productGroupService.require(request.groupId()));
         }
         // Both checked against the RESULTING state, not the request: a patch that supplies
         // only one of the packagingUnit/packagingSize pair is fine so long as the product

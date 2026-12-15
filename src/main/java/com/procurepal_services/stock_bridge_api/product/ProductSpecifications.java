@@ -51,6 +51,7 @@ final class ProductSpecifications {
         return (root, query, cb) -> {
             if (query != null && Product.class.equals(query.getResultType())) {
                 root.fetch("companyCategory", jakarta.persistence.criteria.JoinType.LEFT);
+                root.fetch("productGroup", jakarta.persistence.criteria.JoinType.LEFT);
             }
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("clientId"), clientId));

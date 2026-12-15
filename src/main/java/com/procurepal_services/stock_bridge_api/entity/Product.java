@@ -186,6 +186,11 @@ public class Product extends TenantAwareEntity {
     @JoinColumn(name = "company_category_id")
     private CompanyCategory companyCategory;
 
+    /** Its group (V119): the same product in other sizes or colours. Null when on its own. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_group_id")
+    private ProductGroup productGroup;
+
     /**
      * Listed on the public marketplace catalog.
      *
