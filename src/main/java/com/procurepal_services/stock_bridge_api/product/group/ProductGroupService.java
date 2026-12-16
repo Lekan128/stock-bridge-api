@@ -3,6 +3,7 @@ package com.procurepal_services.stock_bridge_api.product.group;
 import com.procurepal_services.stock_bridge_api.entity.Client;
 import com.procurepal_services.stock_bridge_api.entity.ProductGroup;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupResponse;
+import com.procurepal_services.stock_bridge_api.product.group.dto.ProductPlacement;
 import com.procurepal_services.stock_bridge_api.repository.ClientRepository;
 import com.procurepal_services.stock_bridge_api.repository.ProductGroupRepository;
 import com.procurepal_services.stock_bridge_api.tenant.TenantContext;
@@ -108,6 +109,42 @@ public class ProductGroupService {
         productGroupRepository.delete(productGroupRepository.findById(id).orElseThrow());
         productGroupRepository.flush();
         return find(targetId);
+    }
+
+    /** The most products one "Put in a group" takes: the app ticks at most 200 at once. */
+    static final int MOST_AT_ONCE = 500;
+
+    /** Ticked products into one group (§9.10). Each leaves the group it was in; a product has one group. */
+    @Transactional
+    public ProductPlacement.Placed place(UUID id, List<UUID> productIds) {
+        UUID tenantId = requireTenantId();
+        // Off means off (owner, 2026-12-16): nothing is put in a group while Groups is switched off.
+        if (!isOn(tenantId)) {
+            throw new ProductGroupException(HttpStatus.CONFLICT, "Groups is off. Turn it on in Settings › Stock first.");
+        }
+        ProductGroup group = require(id);
+        List<UUID> ids = checked(productIds);
+        int placed = productGroupRepository.placeProducts(tenantId, ids, group);
+        return new ProductPlacement.Placed(find(id), placed);
+    }
+
+    /** Which of these products are in a group now, so the sheet can say what moves before anything does. */
+    @Transactional(readOnly = true)
+    public List<ProductPlacement.InGroup> groupsOf(List<UUID> productIds) {
+        return productGroupRepository.groupsOf(requireTenantId(), checked(productIds)).stream()
+                .map(row -> new ProductPlacement.InGroup((UUID) row[0], (String) row[1], (UUID) row[2], (String) row[3]))
+                .toList();
+    }
+
+    private static List<UUID> checked(List<UUID> productIds) {
+        List<UUID> ids = productIds == null ? List.of() : productIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            throw new ProductGroupException(HttpStatus.BAD_REQUEST, "Tick at least one product.");
+        }
+        if (ids.size() > MOST_AT_ONCE) {
+            throw new ProductGroupException(HttpStatus.BAD_REQUEST, "At most " + MOST_AT_ONCE + " products at once.");
+        }
+        return ids;
     }
 
     /** Removes the group; its products stay, each on its own. */

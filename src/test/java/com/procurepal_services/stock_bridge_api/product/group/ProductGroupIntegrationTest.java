@@ -8,6 +8,7 @@ import com.procurepal_services.stock_bridge_api.product.dto.ProductResponse;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupRequest;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupResponse;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupSettings;
+import com.procurepal_services.stock_bridge_api.product.group.dto.ProductPlacement;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -99,6 +100,49 @@ class ProductGroupIntegrationTest {
         restTemplate.exchange("/api/product-groups/" + apple.id(), HttpMethod.DELETE, new HttpEntity<>(json(tenant)), Void.class);
         assertThat(list(tenant)).isEmpty();
         assertThat(get(tenant, black.id()).groupId()).isNull();
+    }
+
+    @Test
+    void tickedProductsArePutInAGroupAndTheOnesInAnotherAreNamedFirst() {
+        TenantLoginResponse tenant = signup("Groups Place Co");
+        ProductGroupResponse twelve = create(tenant, "iPhone 12").getBody();
+        ProductGroupResponse thirteen = create(tenant, "iPhone 13").getBody();
+        ProductResponse black = createProduct(tenant, Map.of("name", "iPhone 13 128GB Black", "sku", "GP-1", "unitOfMeasure", "PIECE"));
+        ProductResponse blue = createProduct(tenant, Map.of("name", "iPhone 13 256GB Blue", "sku", "GP-2",
+                "unitOfMeasure", "PIECE", "groupId", twelve.id()));
+        List<UUID> ticked = List.of(black.id(), blue.id());
+
+        // Off: refused.
+        ResponseEntity<String> whileOff = restTemplate.exchange("/api/product-groups/" + thirteen.id() + "/products",
+                HttpMethod.POST, new HttpEntity<>(new ProductPlacement(ticked), json(tenant)), String.class);
+        assertThat(whileOff.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        restTemplate.exchange("/api/product-groups/settings", HttpMethod.PUT,
+                new HttpEntity<>(new ProductGroupSettings(true), json(tenant)), ProductGroupSettings.class);
+
+        // Before: only Blue is in a group, and which one is said.
+        List<ProductPlacement.InGroup> before = restTemplate.exchange("/api/product-groups/of-products", HttpMethod.POST,
+                new HttpEntity<>(new ProductPlacement(ticked), json(tenant)),
+                new ParameterizedTypeReference<List<ProductPlacement.InGroup>>() {}).getBody();
+        assertThat(before).singleElement().satisfies(row -> {
+            assertThat(row.productName()).isEqualTo("iPhone 13 256GB Blue");
+            assertThat(row.groupName()).isEqualTo("iPhone 12");
+        });
+
+        ProductPlacement.Placed placed = restTemplate.exchange("/api/product-groups/" + thirteen.id() + "/products",
+                HttpMethod.POST, new HttpEntity<>(new ProductPlacement(ticked), json(tenant)), ProductPlacement.Placed.class).getBody();
+        assertThat(placed.placed()).isEqualTo(2);
+        assertThat(placed.group().productCount()).isEqualTo(2);
+        assertThat(get(tenant, blue.id()).groupId()).as("moved out of iPhone 12").isEqualTo(thirteen.id());
+        assertThat(list(tenant)).filteredOn(group -> group.name().equals("iPhone 12"))
+                .singleElement().satisfies(group -> assertThat(group.productCount()).isZero());
+
+        // Another company's products are left alone.
+        TenantLoginResponse other = signup("Groups Place Other Co");
+        ProductResponse theirs = createProduct(other, Map.of("name", "Their phone", "sku", "GP-X", "unitOfMeasure", "PIECE"));
+        ProductPlacement.Placed none = restTemplate.exchange("/api/product-groups/" + thirteen.id() + "/products",
+                HttpMethod.POST, new HttpEntity<>(new ProductPlacement(List.of(theirs.id())), json(tenant)),
+                ProductPlacement.Placed.class).getBody();
+        assertThat(none.placed()).isZero();
     }
 
     @Test

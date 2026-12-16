@@ -39,4 +39,15 @@ public interface ProductGroupRepository extends JpaRepository<ProductGroup, UUID
     @Query("update Product p set p.productGroup = null, p.updatedAt = CURRENT_TIMESTAMP "
             + "where p.clientId = :clientId and p.productGroup = :group")
     int releaseProducts(@Param("clientId") UUID clientId, @Param("group") ProductGroup group);
+
+    /** "Put in a group" for ticked products (GADGET_SELLERS_PLAN.md §9.10): each leaves any group it was in. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Product p set p.productGroup = :to, p.updatedAt = CURRENT_TIMESTAMP "
+            + "where p.clientId = :clientId and p.id in :ids")
+    int placeProducts(@Param("clientId") UUID clientId, @Param("ids") java.util.Collection<UUID> ids, @Param("to") ProductGroup to);
+
+    /** Which of these products are in a group now, and which: id, name, group id, group name. */
+    @Query("select p.id, p.name, g.id, g.name from Product p join p.productGroup g "
+            + "where p.clientId = :clientId and p.id in :ids order by p.name")
+    java.util.List<Object[]> groupsOf(@Param("clientId") UUID clientId, @Param("ids") java.util.Collection<UUID> ids);
 }

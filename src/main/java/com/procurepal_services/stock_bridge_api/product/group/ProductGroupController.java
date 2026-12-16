@@ -3,6 +3,7 @@ package com.procurepal_services.stock_bridge_api.product.group;
 import com.procurepal_services.stock_bridge_api.auth.ApiError;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupRequest;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupResponse;
+import com.procurepal_services.stock_bridge_api.product.group.dto.ProductPlacement;
 import com.procurepal_services.stock_bridge_api.product.group.dto.ProductGroupSettings;
 import com.procurepal_services.stock_bridge_api.tenant.TenantContext;
 import jakarta.validation.Valid;
@@ -66,6 +67,20 @@ public class ProductGroupController {
     @PreAuthorize("hasAuthority('MANAGE_PRODUCTS')")
     public ProductGroupResponse moveTo(@PathVariable UUID id, @PathVariable UUID targetId) {
         return productGroupService.moveTo(id, targetId);
+    }
+
+    /** Ticked products into this group (§9.10); each leaves the group it was in. */
+    @PostMapping("/{id}/products")
+    @PreAuthorize("hasAuthority('MANAGE_PRODUCTS')")
+    public ProductPlacement.Placed place(@PathVariable UUID id, @RequestBody ProductPlacement request) {
+        return productGroupService.place(id, request.productIds());
+    }
+
+    /** Which of these products are in a group now (POST: the list can be long). */
+    @PostMapping("/of-products")
+    @PreAuthorize("hasAuthority('VIEW_PRODUCTS')")
+    public List<ProductPlacement.InGroup> groupsOf(@RequestBody ProductPlacement request) {
+        return productGroupService.groupsOf(request.productIds());
     }
 
     @DeleteMapping("/{id}")
