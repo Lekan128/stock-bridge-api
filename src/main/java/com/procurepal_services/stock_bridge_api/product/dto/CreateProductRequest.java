@@ -129,7 +129,53 @@ public record CreateProductRequest(
         java.util.List<UUID> branchIds,
         Boolean allBranches,
         /** V107: its own price at branches with their own prices, typed per {@code unitPriceUnit}; blank uses the main. */
-        java.util.List<BranchPriceInput> branchPrices) {
+        java.util.List<BranchPriceInput> branchPrices,
+        /** "Add another like this" (GADGET_SELLERS_PLAN.md §5): with no photo sent, use this product's photo. */
+        UUID photoFromProductId,
+        /** Its group (V119), or none. */
+        UUID groupId,
+        /** "Show on shared catalogue" (V120); absent is on. */
+        Boolean onCatalogue) {
+
+    /** The shape before Share products (V120). */
+    public CreateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold,
+            String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, InitialVendor initialVendor,
+            UUID categoryId, String barcode, String unitPriceUnit,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures,
+            String usedInUnit, java.util.List<String> countIn, java.util.List<SupplierLink> suppliers,
+            OpeningStock openingStock, Boolean madeHere, BigDecimal estimatedCost, java.util.List<UUID> branchIds,
+            Boolean allBranches, java.util.List<BranchPriceInput> branchPrices, UUID photoFromProductId, UUID groupId) {
+        this(name, sku, description, unitPrice, lowStockThreshold, unitOfMeasure, packagingUnit, packagingSize,
+                initialVendor, categoryId, barcode, unitPriceUnit, measures, usedInUnit, countIn, suppliers, openingStock,
+                madeHere, estimatedCost, branchIds, allBranches, branchPrices, photoFromProductId, groupId, null);
+    }
+
+    public CreateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold,
+            String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, InitialVendor initialVendor,
+            UUID categoryId, String barcode, String unitPriceUnit,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures,
+            String usedInUnit, java.util.List<String> countIn, java.util.List<SupplierLink> suppliers,
+            OpeningStock openingStock, Boolean madeHere, BigDecimal estimatedCost, java.util.List<UUID> branchIds,
+            Boolean allBranches, java.util.List<BranchPriceInput> branchPrices) {
+        this(name, sku, description, unitPrice, lowStockThreshold, unitOfMeasure, packagingUnit, packagingSize,
+                initialVendor, categoryId, barcode, unitPriceUnit, measures, usedInUnit, countIn, suppliers, openingStock,
+                madeHere, estimatedCost, branchIds, allBranches, branchPrices, null, null);
+    }
+
+    public CreateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold,
+            String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, InitialVendor initialVendor,
+            UUID categoryId, String barcode, String unitPriceUnit,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures,
+            String usedInUnit, java.util.List<String> countIn, java.util.List<SupplierLink> suppliers,
+            OpeningStock openingStock, Boolean madeHere, BigDecimal estimatedCost, java.util.List<UUID> branchIds,
+            Boolean allBranches, java.util.List<BranchPriceInput> branchPrices, UUID photoFromProductId) {
+        this(name, sku, description, unitPrice, lowStockThreshold, unitOfMeasure, packagingUnit, packagingSize,
+                initialVendor, categoryId, barcode, unitPriceUnit, measures, usedInUnit, countIn, suppliers, openingStock,
+                madeHere, estimatedCost, branchIds, allBranches, branchPrices, photoFromProductId, null);
+    }
 
     /** One branch's own price for this product (V107, BRANCH_PRICES_PLAN.md); a null price uses the main price. */
     public record BranchPriceInput(@jakarta.validation.constraints.NotNull UUID branchId,

@@ -570,6 +570,32 @@ class ProductManagementIntegrationTest {
     }
 
     @Test
+    void addAnotherLikeThisReusesThePhotoOfOnlyTheSameCompanysProduct() {
+        // GADGET_SELLERS_PLAN.md §5: with no photo sent, photoFromProductId takes that product's photo, by its URL.
+        TenantLoginResponse admin = signup("Like This Co");
+        when(s3ImageService.uploadProductImage(any())).thenReturn(UploadResult.success("https://cdn.example.com/phone.jpg"));
+        ProductResponse original = createProduct(admin,
+                new CreateProductRequest("Phone 128GB", "PH-128", null, new BigDecimal("650000"), 2, null, null, null, null),
+                true).getBody();
+        assertThat(original).isNotNull();
+
+        ResponseEntity<ProductResponse> copy = createProduct(admin, likeRequest("Phone 256GB", "PH-256", original.id()), false);
+        assertThat(copy.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(copy.getBody().imageUrl()).isEqualTo("https://cdn.example.com/phone.jpg");
+
+        // Another company's product id gives nothing: a photo is never taken across companies.
+        TenantLoginResponse other = signup("Someone Else Co");
+        ResponseEntity<ProductResponse> stranger = createProduct(other, likeRequest("Phone", "PH-X", original.id()), false);
+        assertThat(stranger.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(stranger.getBody().imageUrl()).isNull();
+    }
+
+    private static CreateProductRequest likeRequest(String name, String sku, UUID photoFrom) {
+        return new CreateProductRequest(name, sku, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, photoFrom);
+    }
+
+    @Test
     void skuMustBeUniqueWithinTenant() {
         TenantLoginResponse admin = signup("Sku Uniqueness Co");
         CreateProductRequest request =

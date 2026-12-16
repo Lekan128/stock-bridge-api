@@ -183,6 +183,11 @@ public class Client {
     @Builder.Default
     private boolean keepsBills = false;
 
+    /** Groups (V119, GADGET_SELLERS_PLAN.md §4): the same product in sizes or colours, kept together. Off until turned on. */
+    @Column(name = "uses_groups", nullable = false)
+    @Builder.Default
+    private boolean usesGroups = false;
+
     /** How long after a close a drawer can be opened again from what was counted (V98); after it, a new day. */
     @Column(name = "cash_reopen_hours", nullable = false)
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.SMALLINT)

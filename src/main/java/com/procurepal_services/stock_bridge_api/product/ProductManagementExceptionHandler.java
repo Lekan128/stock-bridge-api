@@ -14,6 +14,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = ProductController.class)
 public class ProductManagementExceptionHandler {
 
+    @ExceptionHandler(com.procurepal_services.stock_bridge_api.product.group.ProductGroupException.class)
+    public ResponseEntity<ApiError> handleGroup(com.procurepal_services.stock_bridge_api.product.group.ProductGroupException ex) {
+        return ResponseEntity.status(ex.status()).body(new ApiError(ex.getMessage()));
+    }
+
     @ExceptionHandler(com.procurepal_services.stock_bridge_api.product.category.CompanyCategoryException.class)
     public ResponseEntity<ApiError> handleCategory(
             com.procurepal_services.stock_bridge_api.product.category.CompanyCategoryException ex) {
