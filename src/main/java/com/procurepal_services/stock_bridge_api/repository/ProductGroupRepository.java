@@ -46,6 +46,11 @@ public interface ProductGroupRepository extends JpaRepository<ProductGroup, UUID
             + "where p.clientId = :clientId and p.id in :ids")
     int placeProducts(@Param("clientId") UUID clientId, @Param("ids") java.util.Collection<UUID> ids, @Param("to") ProductGroup to);
 
+    /** A group's products, for its row on Settings › Groups: id, name, SKU, photo, selling price, active. */
+    @Query("select p.id, p.name, p.sku, p.imageUrl, p.unitPrice, p.active from Product p "
+            + "where p.clientId = :clientId and p.productGroup = :group order by p.active desc, lower(p.name)")
+    java.util.List<Object[]> productsIn(@Param("clientId") UUID clientId, @Param("group") ProductGroup group);
+
     /** Which of these products are in a group now, and which: id, name, group id, group name. */
     @Query("select p.id, p.name, g.id, g.name from Product p join p.productGroup g "
             + "where p.clientId = :clientId and p.id in :ids order by p.name")

@@ -69,6 +69,13 @@ public class ProductGroupController {
         return productGroupService.moveTo(id, targetId);
     }
 
+    /** What's in this group: tapping a group on Settings › Groups. */
+    @GetMapping("/{id}/products")
+    @PreAuthorize("hasAuthority('VIEW_PRODUCTS')")
+    public List<ProductPlacement.Member> products(@PathVariable UUID id) {
+        return productGroupService.products(id);
+    }
+
     /** Ticked products into this group (§9.10); each leaves the group it was in. */
     @PostMapping("/{id}/products")
     @PreAuthorize("hasAuthority('MANAGE_PRODUCTS')")

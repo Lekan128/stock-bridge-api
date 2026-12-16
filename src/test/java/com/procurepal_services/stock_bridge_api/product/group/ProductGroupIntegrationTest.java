@@ -133,6 +133,11 @@ class ProductGroupIntegrationTest {
         assertThat(placed.placed()).isEqualTo(2);
         assertThat(placed.group().productCount()).isEqualTo(2);
         assertThat(get(tenant, blue.id()).groupId()).as("moved out of iPhone 12").isEqualTo(thirteen.id());
+
+        // Tapping the group lists what's in it.
+        List<ProductPlacement.Member> members = restTemplate.exchange("/api/product-groups/" + thirteen.id() + "/products",
+                HttpMethod.GET, new HttpEntity<>(json(tenant)), new ParameterizedTypeReference<List<ProductPlacement.Member>>() {}).getBody();
+        assertThat(members).extracting(ProductPlacement.Member::name).containsExactly("iPhone 13 128GB Black", "iPhone 13 256GB Blue");
         assertThat(list(tenant)).filteredOn(group -> group.name().equals("iPhone 12"))
                 .singleElement().satisfies(group -> assertThat(group.productCount()).isZero());
 

@@ -136,6 +136,16 @@ public class ProductGroupService {
                 .toList();
     }
 
+    /** The products in a group (owner, 2026-12-16: tapping a group shows what's in it). Active first, by name. */
+    @Transactional(readOnly = true)
+    public List<ProductPlacement.Member> products(UUID id) {
+        ProductGroup group = require(id);
+        return productGroupRepository.productsIn(requireTenantId(), group).stream()
+                .map(row -> new ProductPlacement.Member((UUID) row[0], (String) row[1], (String) row[2], (String) row[3],
+                        (java.math.BigDecimal) row[4], (Boolean) row[5]))
+                .toList();
+    }
+
     private static List<UUID> checked(List<UUID> productIds) {
         List<UUID> ids = productIds == null ? List.of() : productIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
         if (ids.isEmpty()) {
