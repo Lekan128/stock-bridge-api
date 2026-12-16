@@ -72,7 +72,7 @@ class BulkImportRoundTripIntegrationTest {
 
     /** The product sheet for a company that does not sell (BULK_IMPORT_CX_PLAN.md task 1.6). */
     private static final List<String> CATALOG_TEMPLATE_HEADERS = List.of(
-            "Product name *", "Your code *", "Comes in", "Size of one", "Supplier",
+            "Product name *", "Your code *", "Pack (optional)", "Unit or amount in one pack", "Supplier",
             "How many you have now", "Price you pay for one (₦)", "Warn me when I have",
             "Category", "Notes", "Supplier's code for it", "Barcode", "Also used in");
 
@@ -115,11 +115,11 @@ class BulkImportRoundTripIntegrationTest {
 
             // Labels, never codes, and a pack of twelve 750 ml bottles the way the invoice says it.
             assertThat(cell(sheet, 3, "Product name *", CATALOG_TEMPLATE_HEADERS)).isEqualTo("Rice (Mama Gold)");
-            assertThat(cell(sheet, 3, "Comes in", CATALOG_TEMPLATE_HEADERS)).isEqualTo("Bag");
-            assertThat(cell(sheet, 3, "Size of one", CATALOG_TEMPLATE_HEADERS)).isEqualTo("50 kg");
-            assertThat(cell(sheet, 4, "Comes in", CATALOG_TEMPLATE_HEADERS)).isEqualTo("Pack");
-            assertThat(cell(sheet, 4, "Size of one", CATALOG_TEMPLATE_HEADERS)).isEqualTo("12 x 750 ml");
-            assertThat(cell(sheet, 5, "Size of one", CATALOG_TEMPLATE_HEADERS)).isEqualTo("piece");
+            assertThat(cell(sheet, 3, "Pack (optional)", CATALOG_TEMPLATE_HEADERS)).isEqualTo("Bag");
+            assertThat(cell(sheet, 3, "Unit or amount in one pack", CATALOG_TEMPLATE_HEADERS)).isEqualTo("50 kg");
+            assertThat(cell(sheet, 4, "Pack (optional)", CATALOG_TEMPLATE_HEADERS)).isEqualTo("Pack");
+            assertThat(cell(sheet, 4, "Unit or amount in one pack", CATALOG_TEMPLATE_HEADERS)).isEqualTo("12 x 750 ml");
+            assertThat(cell(sheet, 5, "Unit or amount in one pack", CATALOG_TEMPLATE_HEADERS)).isEqualTo("piece");
             assertThat(sheet.getLastRowNum()).as("headers, guidance, note and three examples").isEqualTo(5);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -139,10 +139,10 @@ class BulkImportRoundTripIntegrationTest {
         TenantLoginResponse tenant = signup("Catalog Round Trip Co");
 
         byte[] filled = fill(productTemplate(tenant), CATALOG_TEMPLATE_HEADERS, List.of(
-                row("Product name *", "Rice 50kg", "Your code *", "RT-1", "Comes in", "Bag", "Size of one", "50 kg",
+                row("Product name *", "Rice 50kg", "Your code *", "RT-1", "Pack (optional)", "Bag", "Unit or amount in one pack", "50 kg",
                         "How many you have now", "20", "Price you pay for one (₦)", "42000", "Category", "Grains"),
-                row("Product name *", "Beans 100kg", "Your code *", "RT-2", "Size of one", "KGX", "Category", "grains"),
-                row("Product name *", "Salt 25kg", "Your code *", "RT-3", "Size of one", "kg",
+                row("Product name *", "Beans 100kg", "Your code *", "RT-2", "Unit or amount in one pack", "KGX", "Category", "grains"),
+                row("Product name *", "Salt 25kg", "Your code *", "RT-3", "Unit or amount in one pack", "kg",
                         "Supplier", "Brand New Supplier Ltd")));
 
         ImportSessionResponse session = upload(tenant, filled, "products.xlsx", "PRODUCT_CATALOG", "CREATE_ONLY");
@@ -153,7 +153,7 @@ class BulkImportRoundTripIntegrationTest {
         assertThat(session.columnMapping())
                 .as("our own template's words map by themselves, so the mapping step never appears")
                 .containsEntry("your_code", "sku")
-                .containsEntry("size_of_one", "contains")
+                .containsEntry("unit_or_amount_in_one_pack", "contains")
                 .containsEntry("how_many_you_have_now", "opening_stock")
                 .containsEntry("category", "category");
         assertThat(session.unmappedHeaders()).isEmpty();

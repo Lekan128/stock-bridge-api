@@ -102,8 +102,8 @@ public class ProductExcelService {
     static final Map<String, String> SHEET_HEADERS = Map.ofEntries(
             Map.entry("name", "Product name *"),
             Map.entry("sku", "Your code *"),
-            Map.entry("pack", "Comes in"),
-            Map.entry("contains", "Size of one"),
+            Map.entry("pack", "Pack (optional)"),
+            Map.entry("contains", "Unit or amount in one pack"),
             Map.entry("vendor_name", "Supplier"),
             Map.entry("opening_stock", "How many you have now"),
             Map.entry("cost_price", "Price you pay for one (\u20a6)"),
@@ -127,11 +127,11 @@ public class ProductExcelService {
     private static final Map<String, String> SHEET_GUIDANCE = Map.ofEntries(
             Map.entry("name", "What your staff call it. e.g. Rice (Mama Gold)"),
             Map.entry("sku", "Your own code for it. Must be different for every product."),
-            Map.entry("pack", "Bag, Carton, Keg... Pick from the list. Blank if you buy it loose."),
-            Map.entry("contains", "What is inside ONE. 50 kg \u00b7 12 x 750 ml. Loose? Just the unit: kg"),
+            Map.entry("pack", "Bag, Carton, Keg... Pick from the list. Leave it blank if you sell it loose or one at a time."),
+            Map.entry("contains", "With a pack: what is inside one - 50 kg, 12 x 750 ml. No pack: just the unit - kg, piece."),
             Map.entry("vendor_name", "Who you buy it from. Pick one or type a new name. Optional."),
-            Map.entry("opening_stock", "Optional. Counted in what \"Comes in\" says - 20 means 20 bags."),
-            Map.entry("cost_price", "Optional. For ONE of \"Comes in\" - per bag, not per kg."),
+            Map.entry("opening_stock", "Optional. Counted in packs when there is one - 20 beside Bag means 20 bags."),
+            Map.entry("cost_price", "Optional. For ONE pack when there is one - per bag, not per kg."),
             Map.entry("unit_price", "What you sell it for, per kg, litre or piece - not per bag."),
             Map.entry("low_stock_alert_at", "Optional. Counted the same way as \"How many you have now\"."),
             Map.entry("category", "Optional. Pick one or type a new one - we'll add it."),
@@ -167,7 +167,7 @@ public class ProductExcelService {
      * {@link #SHEET_HEADERS}' per-stock-unit wording - its old files must keep their meaning.
      */
     static final String SELLING_PER_PACK_HEADER = "Selling price for one (\u20a6)";
-    static final String SELLING_PER_PACK_GUIDANCE = "Optional. What you sell ONE of \"Comes in\" for - per bag, not per kg.";
+    static final String SELLING_PER_PACK_GUIDANCE = "Optional. What you sell ONE pack for - per bag, not per kg.";
 
     /**
      * "Add prices in a sheet" (section 6.8): just enough to price each product - what it is, how it
@@ -195,8 +195,9 @@ public class ProductExcelService {
             "One row per product. Only the product name is required.",
             "",
             "1.  Say what it is: Product name.",
-            "2.  Say how you buy it: Comes in + Size of one - read together as \"Bag \u00b7 50 kg\" or "
-                    + "\"Pack \u00b7 12 x 750 ml\".",
+            "2.  Say how you buy it: Pack (optional) + Unit or amount in one pack - read together as "
+                    + "\"Bag \u00b7 50 kg\" or \"Pack \u00b7 12 x 750 ml\". Sold loose? Leave Pack blank and write "
+                    + "just the unit: kg.",
             "3.  (Optional) Say what you have today: How many you have now + Price you pay for one.",
             "4.  Upload it. We check everything and show you any problems before anything is saved.",
             "",
@@ -327,8 +328,8 @@ public class ProductExcelService {
             LookupSheetWriter lookups = new LookupSheetWriter(builder.workbook());
             addDropdown(builder, fields, "pack",
                     lookups.addList(PACKAGING_UNITS_RANGE, labelsOf(UnitOfMeasure.packagingUnits())),
-                    "Comes in",
-                    "Pick what it comes in - Bag, Carton, Keg. Leave it blank if you buy it loose.");
+                    "Pack",
+                    "Pick the pack - Bag, Carton, Keg. Leave it blank if you sell it loose or one at a time.");
             addDropdown(builder, fields, "vendor_name",
                     lookups.addList(VENDOR_NAMES_RANGE, context.vendorDropdownNames()),
                     "Supplier",
