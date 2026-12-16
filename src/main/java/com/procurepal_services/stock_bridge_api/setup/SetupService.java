@@ -54,6 +54,7 @@ public class SetupService {
     private final AreaService areaService;
     private final SellingSettingsService sellingSettingsService;
     private final TableService tableService;
+    private final com.procurepal_services.stock_bridge_api.share.ShareService shareService;
     private final jakarta.persistence.EntityManager entityManager;
 
     /** The answers kept between steps (clients.setup_answers). */
@@ -156,9 +157,14 @@ public class SetupService {
         // Reread: the selling settings above saved their own copy of the company.
         client = requireClient(clientId);
         client.setChargesWanted(sells && SetupFeatures.on(features.charges()));
+        // Not about selling: a company that only keeps stock can share its products or use groups too.
+        client.setUsesGroups(SetupFeatures.on(features.groups()));
         client.setFeaturesUnchosen(skipped);
         client.setSetupStep(DONE);
         clientRepository.save(client);
+        if (SetupFeatures.on(features.shareProducts())) {
+            shareService.setOn(clientId, true);
+        }
         // Kept: Tables is read from here until Settings → Features (step 4); Bills has its switch (V118).
         writeAnswers(clientId, new Answers(branchNames(clientId), features));
         log.info("Set-up finished for company {}: kind {}, {} branch(es), step 3 {}", clientId, kind, branches.size(),
