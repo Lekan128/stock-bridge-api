@@ -151,9 +151,59 @@ class ShareIntegrationTest {
         assertThat(rename(other, otherBranch, first).getBody()).as("and nobody else can take it").contains("Not available");
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void aLinkToPickedProductsHasItsOwnPricesIsEditedInPlaceAndEnds() {
+        TenantLoginResponse owner = signup("Picked Shop");
+        put(owner, "/api/company/selling", Map.of("sellsStock", true));
+        put(owner, "/api/share/settings", Map.of("on", true));
+        UUID branch = mainBranch(get(owner, "/api/share/settings"));
+        UUID phone = product(owner, "Phone 13 128GB", 650000, 5, 0, true);
+        UUID screen = product(owner, "Spare screen", 40000, 0, 0, false);
+
+        ResponseEntity<Map<String, Object>> made = restTemplate.exchange("/api/share/links", HttpMethod.POST, new HttpEntity<>(Map.of(
+                "branchId", branch, "name", "Tunde", "items", List.of(
+                        Map.of("productId", screen), Map.of("productId", phone, "price", 630000))), json(owner)), MAP);
+        assertThat(made.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, Object> link = (Map<String, Object>) made.getBody().get("link");
+        String code = (String) link.get("code");
+        String catalogue = (String) link.get("catalogueName");
+        assertThat(catalogue).as("the branch's catalogue name was made for the address").isNotNull();
+        assertThat(link.get("label")).isEqualTo("Spare screen + 1 more");
+
+        Map<String, Object> page = restTemplate.exchange("/api/public/catalogue/" + catalogue + "/" + code, HttpMethod.GET,
+                HttpEntity.EMPTY, MAP).getBody();
+        assertThat(page.get("ended")).isEqualTo(false);
+        List<Map<String, Object>> products = products((Map<String, Object>) page.get("catalogue"));
+        assertThat(products).extracting(p -> p.get("name")).as("picked, in order, off-catalogue and sold out included")
+                .containsExactly("Spare screen", "Phone 13 128GB");
+        assertThat(products.get(0).get("stock")).isEqualTo("SOLD_OUT");
+        assertThat(((Number) products.get(1).get("price")).intValue()).as("this link's own price").isEqualTo(630000);
+        assertThat(page.get("changedAt")).isNull();
+
+        List<Map<String, Object>> working = restTemplate.exchange("/api/share/links?q=tun", HttpMethod.GET,
+                new HttpEntity<>(json(owner)), new ParameterizedTypeReference<List<Map<String, Object>>>() {}).getBody();
+        assertThat(working).singleElement().satisfies(each -> assertThat(each.get("name")).isEqualTo("Tunde"));
+
+        UUID id = UUID.fromString((String) link.get("id"));
+        restTemplate.exchange("/api/share/links/" + id, HttpMethod.PUT,
+                new HttpEntity<>(Map.of("items", List.of(Map.of("productId", phone))), json(owner)), MAP);
+        Map<String, Object> changed = restTemplate.exchange("/api/public/catalogue/x/" + code, HttpMethod.GET, HttpEntity.EMPTY, MAP).getBody();
+        assertThat(products((Map<String, Object>) changed.get("catalogue"))).singleElement()
+                .satisfies(p -> assertThat(((Number) p.get("price")).intValue()).as("kept its price").isEqualTo(630000));
+        assertThat(changed.get("changedAt")).as("the customer sees it was updated").isNotNull();
+
+        restTemplate.exchange("/api/share/links/" + id + "/end", HttpMethod.POST, new HttpEntity<>(json(owner)), Void.class);
+        Map<String, Object> ended = restTemplate.exchange("/api/public/catalogue/x/" + code, HttpMethod.GET, HttpEntity.EMPTY, MAP).getBody();
+        assertThat(ended.get("ended")).isEqualTo(true);
+        assertThat(products((Map<String, Object>) ended.get("catalogue"))).isEmpty();
+        assertThat(restTemplate.exchange("/api/share/links", HttpMethod.GET, new HttpEntity<>(json(owner)),
+                new ParameterizedTypeReference<List<Map<String, Object>>>() {}).getBody()).as("ended links leave the list").isEmpty();
+    }
+
     // ------------------------------------------------------------------------------------------------ helpers
 
-    private void product(TenantLoginResponse tenant, String name, int price, int stock, int low, boolean onCatalogue) {
+    private UUID product(TenantLoginResponse tenant, String name, int price, int stock, int low, boolean onCatalogue) {
         Map<String, Object> body = new HashMap<>(Map.of("name", name, "sku", "SH-" + UUID.randomUUID().toString().substring(0, 8),
                 "unitOfMeasure", "PIECE", "unitPrice", price, "onCatalogue", onCatalogue));
         if (stock > 0) {
@@ -165,6 +215,7 @@ class ShareIntegrationTest {
         ResponseEntity<ProductResponse> response = restTemplate.exchange("/api/products", HttpMethod.POST, multipart(tenant, body),
                 ProductResponse.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return response.getBody().id();
     }
 
     private ResponseEntity<String> rename(TenantLoginResponse tenant, UUID branch, String name) {

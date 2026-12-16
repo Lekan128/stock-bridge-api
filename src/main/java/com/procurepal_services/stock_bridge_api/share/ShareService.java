@@ -56,7 +56,7 @@ public class ShareService {
     public record PublicCatalogue(String name, String companyName, String logoUrl, String branchName, String currency,
             boolean showsPrices, boolean showsStock, String whatsapp, List<PublicProduct> products, int page, boolean hasMore) {}
 
-    /** One product: {@code price} only with prices shown, {@code stock} (IN_STOCK, FEW_LEFT) only for a selling company. */
+    /** One product: {@code price} only with prices shown; {@code stock} (IN_STOCK, FEW_LEFT, SOLD_OUT) only for a selling company. */
     public record PublicProduct(UUID id, String name, String groupName, String imageUrl, String category, String unit,
             BigDecimal price, String priceUnit, String stock) {}
 
@@ -202,11 +202,7 @@ public class ShareService {
             throw ShareException.linkNotWorking();
         }
         List<Map<String, Object>> found = jdbc.queryForList("""
-                SELECT l.client_id, l.branch_id, l.shows_prices, COALESCE(l.whatsapp, b.phone, c.phone) AS whatsapp,
-                       c.name AS company, c.logo_url, c.currency, c.sells_stock, c.uses_groups, c.branch_prices,
-                       b.name AS branch, b.price_list_id,
-                       (SELECT count(*) FROM branches o WHERE o.client_id = c.id AND o.is_active) AS branches,
-                       (SELECT cur.name FROM link_names cur WHERE cur.catalogue_link_id = l.id AND cur.retired_at IS NULL) AS current_name
+                SELECT l.client_id, l.branch_id, l.shows_prices
                 FROM link_names n
                 JOIN catalogue_links l ON l.id = n.catalogue_link_id
                 JOIN clients c ON c.id = l.client_id
@@ -220,29 +216,98 @@ public class ShareService {
             throw ShareException.linkNotWorking();
         }
         Map<String, Object> link = found.get(0);
-        UUID clientId = (UUID) link.get("client_id");
-        UUID branchId = (UUID) link.get("branch_id");
-        boolean sells = (Boolean) link.get("sells_stock");
-        // A company that doesn't record sales shares products only: no prices, no stock, nothing to ask (§9.6).
-        boolean showsPrices = sells && (Boolean) link.get("shows_prices");
-        boolean usesGroups = (Boolean) link.get("uses_groups");
-        boolean branchPrices = (Boolean) link.get("branch_prices");
-        String currency = (String) link.get("currency");
+        Shop shop = shop((UUID) link.get("client_id"), (UUID) link.get("branch_id"));
+        boolean showsPrices = shop.sells() && (Boolean) link.get("shows_prices");
         int safePage = Math.max(0, Math.min(page, 10_000));
         String like = query == null || query.isBlank() ? null : "%" + query.trim().toLowerCase()
                 .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("client", clientId)
-                .addValue("branch", branchId)
-                .addValue("list", link.get("price_list_id"), java.sql.Types.OTHER)
-                .addValue("branchPrices", branchPrices)
-                .addValue("usesGroups", usesGroups)
-                .addValue("sells", sells)
                 .addValue("like", like, java.sql.Types.VARCHAR)
                 .addValue("limit", PAGE + 1)
                 .addValue("offset", safePage * PAGE);
-        List<PublicProduct> rows = jdbc.query("""
+        List<PublicProduct> rows = products(shop, showsPrices, params, """
+                  AND p.on_catalogue
+                  AND (NOT :sells OR p.made_here OR COALESCE(bs.quantity_on_hand, 0) > 0)
+                  AND (CAST(:like AS VARCHAR) IS NULL OR lower(p.name) LIKE :like
+                        OR (:usesGroups AND lower(COALESCE(g.name, '')) LIKE :like)
+                        OR lower(COALESCE(cc.name, '')) LIKE :like)
+                ORDER BY lower(COALESCE(cc.name, '~')), lower(COALESCE(CASE WHEN :usesGroups THEN g.name END, p.name)), lower(p.name), p.id
+                LIMIT :limit OFFSET :offset
+                """);
+        boolean hasMore = rows.size() > PAGE;
+        List<PublicProduct> products = hasMore ? new ArrayList<>(rows.subList(0, PAGE)) : rows;
+        return shop.catalogue(shop.catalogueName(), showsPrices, products, safePage, hasMore);
+    }
+
+    /**
+     * Picked products at a branch, in the order given, whether or not they are on the catalogue or in stock (a link to
+     * picked products, §9.2): each at the price given for it, else today's. Sold out reads SOLD_OUT.
+     */
+    @Transactional(readOnly = true)
+    public PublicCatalogue picked(UUID clientId, UUID branchId, boolean linkShowsPrices, String catalogueName, List<UUID> productIds,
+            Map<UUID, BigDecimal> prices, Map<UUID, String> priceUnits) {
+        Shop shop = shop(clientId, branchId);
+        boolean showsPrices = shop.sells() && linkShowsPrices;
+        List<PublicProduct> rows = productIds.isEmpty() ? List.of() : products(shop, showsPrices,
+                new MapSqlParameterSource("ids", productIds), " AND p.id IN (:ids)");
+        Map<UUID, PublicProduct> byId = new java.util.HashMap<>();
+        for (PublicProduct row : rows) {
+            BigDecimal price = prices.get(row.id());
+            byId.put(row.id(), price == null || !showsPrices ? row : new PublicProduct(row.id(), row.name(), row.groupName(),
+                    row.imageUrl(), row.category(), row.unit(), price,
+                    priceUnits.get(row.id()) != null ? priceUnits.get(row.id()) : row.priceUnit() != null ? row.priceUnit() : row.unit(),
+                    row.stock()));
+        }
+        List<PublicProduct> ordered = productIds.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+        return shop.catalogue(catalogueName, showsPrices, ordered, 0, false);
+    }
+
+    /** The company and branch a link shows, as the customer's page needs them. */
+    private record Shop(UUID clientId, UUID branchId, String company, String logoUrl, String branchName, boolean manyBranches,
+            String currency, boolean sells, boolean usesGroups, boolean branchPrices, UUID priceList, String whatsapp,
+            String catalogueName) {
+
+        PublicCatalogue catalogue(String name, boolean showsPrices, List<PublicProduct> products, int page, boolean hasMore) {
+            return new PublicCatalogue(name, company, logoUrl, manyBranches ? branchName : null, currency, showsPrices, sells,
+                    sells ? WhatsappNumbers.digits(whatsapp, currency) : null, products, page, hasMore);
+        }
+    }
+
+    private Shop shop(UUID clientId, UUID branchId) {
+        List<Shop> found = jdbc.query("""
+                SELECT c.name AS company, c.logo_url, c.currency, c.sells_stock, c.uses_groups, c.branch_prices,
+                       b.name AS branch, b.price_list_id, COALESCE(l.whatsapp, b.phone, c.phone) AS whatsapp,
+                       (SELECT count(*) FROM branches o WHERE o.client_id = c.id AND o.is_active) AS branches,
+                       (SELECT n.name FROM link_names n WHERE n.catalogue_link_id = l.id AND n.retired_at IS NULL) AS catalogue_name
+                FROM clients c
+                JOIN branches b ON b.client_id = c.id AND b.id = :branch
+                LEFT JOIN catalogue_links l ON l.branch_id = b.id AND l.client_id = c.id
+                WHERE c.id = :client
+                """, Map.of("client", clientId, "branch", branchId), (rs, i) -> new Shop(clientId, branchId,
+                        rs.getString("company"), rs.getString("logo_url"), rs.getString("branch"), rs.getLong("branches") > 1,
+                        rs.getString("currency"), rs.getBoolean("sells_stock"), rs.getBoolean("uses_groups"),
+                        rs.getBoolean("branch_prices"), rs.getObject("price_list_id", UUID.class), rs.getString("whatsapp"),
+                        rs.getString("catalogue_name")));
+        if (found.isEmpty()) {
+            throw ShareException.linkNotWorking();
+        }
+        return found.get(0);
+    }
+
+    /**
+     * A branch's products as a customer sees them: price at the branch (its own list with prices per branch on), In stock
+     * or Few left (the product's stock alert level at the branch) for a selling company. Never a product that isn't for
+     * the branch. {@code tail} adds conditions, order and paging.
+     */
+    private List<PublicProduct> products(Shop shop, boolean showsPrices, MapSqlParameterSource params, String tail) {
+        params.addValue("client", shop.clientId())
+                .addValue("branch", shop.branchId())
+                .addValue("list", shop.priceList(), java.sql.Types.OTHER)
+                .addValue("branchPrices", shop.branchPrices())
+                .addValue("usesGroups", shop.usesGroups())
+                .addValue("sells", shop.sells());
+        boolean sells = shop.sells();
+        return jdbc.query("""
                 SELECT p.id, p.name, p.image_url, p.unit_of_measure, p.made_here,
                        CASE WHEN :usesGroups THEN g.name END AS group_name,
                        cc.name AS category,
@@ -256,16 +321,10 @@ public class ShareService {
                 LEFT JOIN company_categories cc ON cc.id = p.company_category_id AND cc.client_id = p.client_id
                 LEFT JOIN branch_stock bs ON bs.product_id = p.id AND bs.branch_id = :branch AND bs.client_id = p.client_id
                 LEFT JOIN price_list_prices plp ON plp.product_id = p.id AND plp.price_list_id = :list AND plp.client_id = p.client_id
-                WHERE p.client_id = :client AND p.is_active AND p.on_catalogue
+                WHERE p.client_id = :client AND p.is_active
                   AND (p.for_all_branches OR EXISTS (SELECT 1 FROM product_branches pb
                         WHERE pb.product_id = p.id AND pb.branch_id = :branch AND pb.client_id = p.client_id))
-                  AND (NOT :sells OR p.made_here OR COALESCE(bs.quantity_on_hand, 0) > 0)
-                  AND (CAST(:like AS VARCHAR) IS NULL OR lower(p.name) LIKE :like
-                        OR (:usesGroups AND lower(COALESCE(g.name, '')) LIKE :like)
-                        OR lower(COALESCE(cc.name, '')) LIKE :like)
-                ORDER BY lower(COALESCE(cc.name, '~')), lower(COALESCE(CASE WHEN :usesGroups THEN g.name END, p.name)), lower(p.name), p.id
-                LIMIT :limit OFFSET :offset
-                """, params, (rs, i) -> {
+                """ + tail, params, (rs, i) -> {
                     BigDecimal entered = rs.getBigDecimal("entered");
                     BigDecimal price = entered != null ? entered : rs.getBigDecimal("unit_price");
                     String priceUnit = entered != null ? rs.getString("entered_unit") : rs.getString("unit_of_measure");
@@ -273,23 +332,18 @@ public class ShareService {
                     if (sells && !rs.getBoolean("made_here")) {
                         BigDecimal onHand = rs.getBigDecimal("on_hand");
                         Integer low = (Integer) rs.getObject("low_level");
-                        stock = low != null && low > 0 && onHand.compareTo(BigDecimal.valueOf(low)) <= 0 ? "FEW_LEFT" : "IN_STOCK";
+                        stock = onHand.signum() <= 0 ? "SOLD_OUT"
+                                : low != null && low > 0 && onHand.compareTo(BigDecimal.valueOf(low)) <= 0 ? "FEW_LEFT" : "IN_STOCK";
                     }
                     return new PublicProduct(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("group_name"),
                             rs.getString("image_url"), rs.getString("category"), rs.getString("unit_of_measure"),
                             showsPrices ? price : null, showsPrices && price != null ? priceUnit : null, stock);
                 });
-        boolean hasMore = rows.size() > PAGE;
-        List<PublicProduct> products = hasMore ? new ArrayList<>(rows.subList(0, PAGE)) : rows;
-        long branches = ((Number) link.get("branches")).longValue();
-        String whatsapp = sells ? WhatsappNumbers.digits((String) link.get("whatsapp"), currency) : null;
-        return new PublicCatalogue((String) link.get("current_name"), (String) link.get("company"), (String) link.get("logo_url"),
-                branches > 1 ? (String) link.get("branch") : null, currency, showsPrices, sells, whatsapp, products, safePage, hasMore);
     }
 
     // ------------------------------------------------------------------------------------------------ helpers
 
-    private void requireOn(UUID clientId) {
+    void requireOn(UUID clientId) {
         boolean on = Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT shares_products FROM clients WHERE id = :client", Map.of("client", clientId), Boolean.class));
         if (!on) {
@@ -301,6 +355,12 @@ public class ShareService {
         List<UUID> ids = jdbc.queryForList("SELECT id FROM catalogue_links WHERE client_id = :client AND branch_id = :branch",
                 Map.of("client", clientId, "branch", branchId), UUID.class);
         return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** The branch's catalogue link, made (with a random name) when it has none, for a link to picked products. */
+    @Transactional
+    public void ensureLinkFor(UUID clientId, UUID branchId) {
+        ensureLink(clientId, branchId);
     }
 
     /** The branch's link, made with a random name if it has none. */

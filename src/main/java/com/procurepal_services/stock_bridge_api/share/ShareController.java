@@ -28,6 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShareController {
 
     private final ShareService shareService;
+    private final SharedLinkService sharedLinkService;
+
+    public record PreviewRequest(UUID branchId, java.util.List<UUID> productIds) {}
 
     public record OnRequest(boolean on) {}
 
@@ -62,6 +65,57 @@ public class ShareController {
     public ShareService.BranchLink rename(@PathVariable UUID branchId, @RequestBody NameRequest request,
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         return shareService.rename(TenantContext.get(), branchId, request.name(), principal.getUserId());
+    }
+
+    // ------------------------------------------------------------------------------------------------ picked products
+
+    @PostMapping("/links/preview")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public java.util.List<SharedLinkService.Item> preview(@RequestBody PreviewRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sharedLinkService.preview(TenantContext.get(), request.branchId(),
+                request.productIds() == null ? java.util.List.of() : request.productIds(), principal.getUserId());
+    }
+
+    @PostMapping("/links")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public SharedLinkService.LinkDetail create(@RequestBody SharedLinkService.LinkInput input,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sharedLinkService.create(TenantContext.get(), input, principal.getUserId(), mayPrice(principal));
+    }
+
+    /** Links still working at a branch (or every branch the person sees); {@code q} finds them by name. */
+    @GetMapping("/links")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public java.util.List<SharedLinkService.LinkSummary> working(@org.springframework.web.bind.annotation.RequestParam(required = false) UUID branchId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String q,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sharedLinkService.working(TenantContext.get(), branchId, q, principal.getUserId());
+    }
+
+    @GetMapping("/links/{id}")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public SharedLinkService.LinkDetail detail(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sharedLinkService.detail(TenantContext.get(), id, principal.getUserId());
+    }
+
+    @PutMapping("/links/{id}")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public SharedLinkService.LinkDetail change(@PathVariable UUID id, @RequestBody SharedLinkService.LinkInput input,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sharedLinkService.change(TenantContext.get(), id, input, principal.getUserId(), mayPrice(principal));
+    }
+
+    @PostMapping("/links/{id}/end")
+    @PreAuthorize("hasAuthority('SHARE_PRODUCTS')")
+    public ResponseEntity<Void> end(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        sharedLinkService.end(TenantContext.get(), id, principal.getUserId());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Prices typed for a link need Change selling prices (§9.8); without it the link shows today's prices. */
+    private static boolean mayPrice(AuthenticatedUserPrincipal principal) {
+        return principal.getAuthorities().stream().anyMatch(authority -> "CHANGE_SELLING_PRICES".equals(authority.getAuthority()));
     }
 
     @ExceptionHandler(ShareException.class)

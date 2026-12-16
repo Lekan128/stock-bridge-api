@@ -33,6 +33,7 @@ public class PublicCatalogueController {
     private static final Duration WINDOW = Duration.ofMinutes(1);
 
     private final ShareService shareService;
+    private final SharedLinkService sharedLinkService;
     private final Map<String, Deque<Instant>> recent = new ConcurrentHashMap<>();
 
     @GetMapping("/{name}")
@@ -43,6 +44,17 @@ public class PublicCatalogueController {
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .header("X-Robots-Tag", "noindex")
                 .body(shareService.open(name, page, q));
+    }
+
+    /** A link to picked products: found by its code alone, so renaming the catalogue doesn't break it. */
+    @GetMapping("/{name}/{code}")
+    public ResponseEntity<SharedLinkService.PublicLink> picked(@PathVariable String name, @PathVariable String code,
+            HttpServletRequest request) {
+        limit(request.getRemoteAddr());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Robots-Tag", "noindex")
+                .body(sharedLinkService.open(code));
     }
 
     @ExceptionHandler(ShareException.class)
