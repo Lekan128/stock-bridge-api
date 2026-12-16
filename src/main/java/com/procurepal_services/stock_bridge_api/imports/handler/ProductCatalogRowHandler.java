@@ -240,18 +240,19 @@ public class ProductCatalogRowHandler implements ImportRowHandler {
         // the unit the server read out of `contains`.
         fields.add(ImportFieldDescriptor.enumeration(ImportFields.STOCK_UNIT, ImportCopy.Labels.STOCK_UNIT,
                 false, "What the amount is measured in - kg, ml, Piece. On a new sheet this is read "
-                        + "from the Contains column; you only need it on an older sheet.",
+                        + "from the Unit or amount in one pack column; you only need it on an older sheet.",
                 RowValues.options(UnitOfMeasure.baseUnits())));
-        fields.add(ImportFieldDescriptor.enumeration(ImportFields.PACK, "Comes in", false,
-                "The container you buy and sell it by - Bag, Keg, Carton. Leave it blank if you sell it loose.",
+        // Renamed from "Comes in" / "Size of one" (owner, 2026-12-16: the pair read as confusing); old sheets still map.
+        fields.add(ImportFieldDescriptor.enumeration(ImportFields.PACK, "Pack (optional)", false,
+                "The container you buy and sell it by - Bag, Keg, Carton. Leave it blank if you sell it loose or one at a time.",
                 RowValues.options(UnitOfMeasure.packagingUnits())));
         // TEXT, not NUMBER - PACK_ENTRY_REDESIGN.md section 15. The cell carries a number AND its
         // unit ("50 kg"), and may carry a multiplication ("12 x 750 ml") which the server works
         // out. Both halves of what used to be `stock_unit` + `units_per_pack` come from here.
-        fields.add(ImportFieldDescriptor.text(ImportFields.UNITS_PER_PACK, "Size of one",
-                "What is inside ONE of them, with the unit. A 50 kg bag: \u201c50 kg\u201d. A pack of "
+        fields.add(ImportFieldDescriptor.text(ImportFields.UNITS_PER_PACK, "Unit or amount in one pack",
+                "With a pack, what is inside one, with the unit. A 50 kg bag: \u201c50 kg\u201d. A pack of "
                         + "twelve 750 ml bottles: \u201c12 x 750 ml\u201d - we do the multiplying. "
-                        + "Bought loose? Just the unit: \u201ckg\u201d."));
+                        + "No pack: just the unit, \u201ckg\u201d or \u201cpiece\u201d."));
         // NUMBER rather than INTEGER, on both quantity columns. Section 9.1 accepts decimals
         // because they now count PACKS, and thirty kegs and a half-full one is a real shelf that
         // an integer cannot say. The grid renders the number the user typed; the "= 1,500 ml"
@@ -379,7 +380,7 @@ public class ProductCatalogRowHandler implements ImportRowHandler {
         // Read BEFORE the two quantity columns, and that order is section 9.1 in code: what
         // opening_stock and low_stock_alert_at COUNT depends on whether this row declared a pack.
         String packagingUnit = RowValues.unitCode(ctx, out, ImportFields.PACK,
-                UnitOfMeasureRole.PACKAGING, ImportCopy.Labels.PACK, ImportCopy.Labels.CONTAINS, subject);
+                UnitOfMeasureRole.PACKAGING, ImportCopy.Labels.PACK, ImportCopy.Labels.AMOUNT_IN_ONE_PACK, subject);
 
         // PACK_ENTRY_REDESIGN.md section 15: one cell answers what used to be two columns. A file
         // still carrying its own `stock_unit` column - every template issued before section 15 -
@@ -411,7 +412,7 @@ public class ProductCatalogRowHandler implements ImportRowHandler {
             unitOfMeasure = RowValues.unitCode(ctx, out, ImportFields.STOCK_UNIT,
                     UnitOfMeasureRole.BASE, ImportCopy.Labels.STOCK_UNIT, ImportCopy.Labels.PACK, subject);
             packagingSize = RowValues.decimal(
-                    ctx, out, ImportFields.UNITS_PER_PACK, ImportCopy.Labels.CONTAINS, subject);
+                    ctx, out, ImportFields.UNITS_PER_PACK, ImportCopy.Labels.AMOUNT_IN_ONE_PACK, subject);
         }
 
         validatePackagingCoherence(ctx, out, subject, unitOfMeasure, packagingUnit, packagingSize);

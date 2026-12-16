@@ -215,7 +215,7 @@ class SellingSheetIntegrationTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        assertThat(headers).containsExactly("Product name *", "Your code *", "Comes in", "Size of one",
+        assertThat(headers).containsExactly("Product name *", "Your code *", "Pack (optional)", "Unit or amount in one pack",
                 "You pay for one (₦, for reference)", SELLING_HEADER, "Ref");
         assertThat(names).containsExactly("Pens", "Sugar");
 

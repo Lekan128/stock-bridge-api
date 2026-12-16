@@ -56,7 +56,7 @@ class ProductExcelServiceTest {
     @Test
     void theSellerTemplateCarriesEveryColumnInOrderInPlainWords() {
         assertThat(headersOf(service.generateTemplate(new ProductTemplateContext(true, VENDORS, false, List.of()))))
-                .containsExactly("Product name *", "Your code *", "Comes in", "Size of one", "Supplier",
+                .containsExactly("Product name *", "Your code *", "Pack (optional)", "Unit or amount in one pack", "Supplier",
                         "How many you have now", "Price you pay for one (₦)", "Selling price (₦) *",
                         "Warn me when I have", "Category", "Notes", "Supplier's code for it", "Barcode", "Also used in");
     }
@@ -116,10 +116,10 @@ class ProductExcelServiceTest {
         try (XSSFWorkbook workbook = open(template)) {
             XSSFSheet sheet = workbook.getSheet("Products");
             Map<String, String> ranges = dropdownRangesByColumn(sheet, headersOf(template));
-            assertThat(ranges).containsOnlyKeys("Comes in", "Supplier", "Category");
+            assertThat(ranges).containsOnlyKeys("Pack (optional)", "Supplier", "Category");
             assertThat(valuesOfNamedRange(workbook, ranges.get("Supplier"))).containsExactlyElementsOf(VENDORS);
             assertThat(valuesOfNamedRange(workbook, ranges.get("Category"))).containsExactly("Drinks", "Grains");
-            assertThat(valuesOfNamedRange(workbook, ranges.get("Comes in"))).contains("Bag", "Carton", "Keg", "Bottle");
+            assertThat(valuesOfNamedRange(workbook, ranges.get("Pack (optional)"))).contains("Bag", "Carton", "Keg", "Bottle");
             assertThat(workbook.isSheetHidden(workbook.getSheetIndex(LookupSheetWriter.SHEET_NAME))).isTrue();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -187,8 +187,8 @@ class ProductExcelServiceTest {
             List<String> headers = headersOf(service.exportProducts(List.of(rice)));
             Row row = workbook.getSheet("Products").getRow(2);
             // Section 15: one phrase, the same shape the user types back in.
-            assertThat(row.getCell(headers.indexOf("Size of one")).getStringCellValue()).isEqualTo("50 kg");
-            assertThat(row.getCell(headers.indexOf("Comes in")).getStringCellValue()).isEqualTo("Bag");
+            assertThat(row.getCell(headers.indexOf("Unit or amount in one pack")).getStringCellValue()).isEqualTo("50 kg");
+            assertThat(row.getCell(headers.indexOf("Pack (optional)")).getStringCellValue()).isEqualTo("Bag");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
