@@ -177,8 +177,8 @@ public class ImportColumnMapper {
         // "unit" stays here and still means the STOCK unit on a catalog sheet - see the per-kind
         // note in this class's javadoc for why that is not the same answer as on a stock-in sheet.
         put(aliases, ImportFields.STOCK_UNIT, "unit_of_measure", "uom", "unit", "units", "measure", "base_unit", "unit_measure", "sold_in");
-        put(aliases, ImportFields.PACK, "comes_in", "packaging_unit", "packaging", "pack_type", "package", "package_unit", "pack_unit");
-        put(aliases, ImportFields.UNITS_PER_PACK, "size_of_one", "units_per_pack", "packaging_size", "pack_size", "package_size", "size", "qty_per_pack", "holds", "contents");
+        put(aliases, ImportFields.PACK, "pack_optional", "comes_in", "packaging_unit", "packaging", "pack_type", "package", "package_unit", "pack_unit");
+        put(aliases, ImportFields.UNITS_PER_PACK, "unit_or_amount_in_one_pack", "unit,_or_amount_in_one_pack", "amount_in_one_pack", "size_of_one", "units_per_pack", "packaging_size", "pack_size", "package_size", "size", "qty_per_pack", "holds", "contents");
         put(aliases, ImportFields.VENDOR_NAME, "supplier", "vendor", "supplier_name", "bought_from", "source", "distributor");
         put(aliases, ImportFields.VENDOR_SKU, "suppliers_code_for_it", "suppliers_code", "supplier_code", "vendor_code", "supplier_sku", "supplier_item_code", "their_code");
         put(aliases, ImportFields.IS_PREFERRED_VENDOR, "preferred", "main_supplier", "preferred_supplier", "primary_supplier", "default_supplier");

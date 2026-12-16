@@ -232,7 +232,10 @@ public class ProductSyncService {
                         product.isMadeHere(),
                         product.isForAllBranches(),
                         forBranches.getOrDefault(product.getId(), List.of()),
-                        branchPrices.get(product.getId())))
+                        branchPrices.get(product.getId()),
+                        product.getProductGroup() == null ? null : product.getProductGroup().getId(),
+                        product.getProductGroup() == null ? null : product.getProductGroup().getName(),
+                        product.isOnCatalogue()))
                 .toList();
     }
 

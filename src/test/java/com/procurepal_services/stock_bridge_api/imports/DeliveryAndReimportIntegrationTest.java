@@ -196,7 +196,7 @@ class DeliveryAndReimportIntegrationTest {
             Map<String, String> fresh = new java.util.LinkedHashMap<>();
             fresh.put("Product name *", "Beans");
             fresh.put("Your code *", "EE-BEANS");
-            fresh.put("Size of one", "kg");
+            fresh.put("Unit or amount in one pack", "kg");
             rows.add(fresh);
         });
         ImportSessionResponse session = upload(tenant, edited);

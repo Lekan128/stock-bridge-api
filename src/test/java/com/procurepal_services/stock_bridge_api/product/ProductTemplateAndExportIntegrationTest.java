@@ -57,12 +57,12 @@ class ProductTemplateAndExportIntegrationTest {
     // (BULK_IMPORT_CX_PLAN.md task 1.6): identity, then how you count it, then how much, then
     // supplier. Selling price is dropped entirely.
     private static final List<String> COMPANY_HEADERS = List.of(
-            "Product name *", "Your code *", "Comes in", "Size of one", "Supplier",
+            "Product name *", "Your code *", "Pack (optional)", "Unit or amount in one pack", "Supplier",
             "How many you have now", "Price you pay for one (₦)", "Warn me when I have",
             "Category", "Notes", "Supplier's code for it", "Barcode", "Also used in");
     // The seller template's full column set - the same, plus the selling price they list at.
     private static final List<String> FULL_HEADERS = List.of(
-            "Product name *", "Your code *", "Comes in", "Size of one", "Supplier",
+            "Product name *", "Your code *", "Pack (optional)", "Unit or amount in one pack", "Supplier",
             "How many you have now", "Price you pay for one (₦)", "Selling price (₦) *", "Warn me when I have",
             "Category", "Notes", "Supplier's code for it", "Barcode", "Also used in");
 
@@ -103,7 +103,7 @@ class ProductTemplateAndExportIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         List<String> headerNames = readHeaderNames(response.getBody());
         assertThat(headerNames).doesNotContain("Selling price (₦) *");
-        assertThat(headerNames).containsSequence("Comes in", "Size of one");
+        assertThat(headerNames).containsSequence("Pack (optional)", "Unit or amount in one pack");
     }
 
     /**
@@ -140,8 +140,8 @@ class ProductTemplateAndExportIntegrationTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getBody()))) {
             Sheet sheet = workbook.getSheet("Products");
             List<String> headerNames = readHeaderNames(response.getBody());
-            int packCol = headerNames.indexOf("Comes in");
-            int containsCol = headerNames.indexOf("Size of one");
+            int packCol = headerNames.indexOf("Pack (optional)");
+            int containsCol = headerNames.indexOf("Unit or amount in one pack");
             // Task 1.6: starting stock and price are back, as optional columns.
             assertThat(headerNames).contains("How many you have now", "Price you pay for one (₦)");
 
@@ -241,8 +241,8 @@ class ProductTemplateAndExportIntegrationTest {
                 if (row != null && row.getCell(skuCol) != null && sku.equals(row.getCell(skuCol).getStringCellValue())) {
                     // Section 15: the export writes one phrase - "25.5 kg" - so the unit and the
                     // size are read back out of it by the same parser the import uses.
-                    Cell packagingUnitCell = row.getCell(exportHeaders.indexOf("Comes in"));
-                    Cell containsCell = row.getCell(exportHeaders.indexOf("Size of one"));
+                    Cell packagingUnitCell = row.getCell(exportHeaders.indexOf("Pack (optional)"));
+                    Cell containsCell = row.getCell(exportHeaders.indexOf("Unit or amount in one pack"));
                     String packagingUnit = packagingUnitCell == null ? null : packagingUnitCell.getStringCellValue();
                     var contents = containsCell == null
                             ? java.util.Optional.<com.procurepal_services.stock_bridge_api.product.unit.PackContents>empty()

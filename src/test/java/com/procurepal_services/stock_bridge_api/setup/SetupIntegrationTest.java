@@ -67,7 +67,9 @@ class SetupIntegrationTest {
         assertThat(company).containsEntry("business_kind", "RESTAURANT").containsEntry("sells_stock", true)
                 .containsEntry("sells_made_here", true).containsEntry("counts_cash", false)
                 .containsEntry("charges_wanted", true).containsEntry("features_unchosen", false)
-                .containsEntry("branch_prices", false).containsEntry("keeps_bills", true);
+                .containsEntry("branch_prices", false).containsEntry("keeps_bills", true)
+                // Share products and Groups stay off for restaurants (owner, 2026-12-16).
+                .containsEntry("shares_products", false).containsEntry("uses_groups", false);
         assertThat(jdbc.queryForList("SELECT name FROM branches WHERE client_id = ? ORDER BY is_default DESC", String.class, clientId))
                 .containsExactly("Head Office", "Yaba");
         for (Map<String, Object> branch : jdbc.queryForList("SELECT id, tickets_on FROM branches WHERE client_id = ?", clientId)) {
@@ -98,7 +100,8 @@ class SetupIntegrationTest {
         UUID clientId = clientId(owner);
         assertThat(jdbc.queryForMap("SELECT * FROM clients WHERE id = ?", clientId))
                 .containsEntry("business_kind", "SHOP").containsEntry("sells_stock", false).containsEntry("keeps_bills", false)
-                .containsEntry("features_unchosen", true).containsEntry("charges_wanted", false);
+                .containsEntry("features_unchosen", true).containsEntry("charges_wanted", false)
+                .containsEntry("shares_products", false).containsEntry("uses_groups", false);
         assertThat(jdbc.queryForList("SELECT name || ':' || sells FROM areas WHERE client_id = ? AND is_active ORDER BY sort_order",
                 String.class, clientId)).containsExactly("Store:false", "Shop floor:true");
         assertThat(onboarding(owner)).containsEntry("featuresUnchosen", true).containsEntry("chargesToSet", false);
@@ -114,9 +117,12 @@ class SetupIntegrationTest {
     void aShopThatKeepsBillsGetsOneOpenBillPerName() {
         TenantLoginResponse owner = signup("Bola Bar");
         Map<String, Object> shop = new java.util.HashMap<>(suggested(call(owner, HttpMethod.GET, "/api/setup", null), "SHOP"));
-        assertThat(shop).containsEntry("bills", false);
+        assertThat(shop).containsEntry("bills", false).containsEntry("shareProducts", true).containsEntry("groups", false);
         call(owner, HttpMethod.POST, "/api/setup/finish", Map.of("kind", "SHOP", "branches", List.of("Main Shop"), "features", shop));
         UUID clientId = clientId(owner);
+        // A shop that keeps the suggestions shares products from the start; Groups waits until it's needed.
+        assertThat(jdbc.queryForMap("SELECT shares_products, uses_groups FROM clients WHERE id = ?", clientId))
+                .containsEntry("shares_products", true).containsEntry("uses_groups", false);
         assertThat(call(owner, HttpMethod.GET, "/api/company/selling", null)).containsEntry("keepsBills", false);
 
         Map<String, Object> on = call(owner, HttpMethod.PUT, "/api/company/selling/bills", Map.of("on", true));

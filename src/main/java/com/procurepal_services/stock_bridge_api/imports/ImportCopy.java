@@ -290,6 +290,9 @@ public final class ImportCopy {
          */
         public static final String CONTAINS = "Contains";
 
+        /** The product sheet's name for {@link #CONTAINS} (owner, 2026-12-16; was "Size of one"). */
+        public static final String AMOUNT_IN_ONE_PACK = "Unit or amount in one pack";
+
         /** @deprecated section 14 renamed this to {@link #CONTAINS}. */
         @Deprecated
         public static final String UNITS_PER_PACK = CONTAINS;
