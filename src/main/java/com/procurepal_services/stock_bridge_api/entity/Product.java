@@ -191,6 +191,11 @@ public class Product extends TenantAwareEntity {
     @JoinColumn(name = "product_group_id")
     private ProductGroup productGroup;
 
+    /** "Show on shared catalogue" (V120): off keeps it off the branch's catalogue link; it can still be picked on purpose. */
+    @Column(name = "on_catalogue", nullable = false)
+    @Builder.Default
+    private boolean onCatalogue = true;
+
     /**
      * Listed on the public marketplace catalog.
      *

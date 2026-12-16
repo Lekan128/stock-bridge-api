@@ -545,6 +545,7 @@ public class ProductManagementService {
                 .approvalStatus(ProductModerationRules.initialStatusFor(owner))
                 .companyCategory(request.categoryId() == null ? null : companyCategoryService.require(request.categoryId()))
                 .productGroup(request.groupId() == null ? null : productGroupService.require(request.groupId()))
+                .onCatalogue(!Boolean.FALSE.equals(request.onCatalogue()))
                 .build();
         product.setUsedInUnit(usedInUnit(product, request.usedInUnit()));
         product.setCountIn(new ArrayList<>(countIn(product, request.countIn())));
@@ -856,6 +857,9 @@ public class ProductManagementService {
             product.setProductGroup(null);
         } else if (request.groupId() != null) {
             product.setProductGroup(productGroupService.require(request.groupId()));
+        }
+        if (request.onCatalogue() != null) {
+            product.setOnCatalogue(request.onCatalogue());
         }
         // Both checked against the RESULTING state, not the request: a patch that supplies
         // only one of the packagingUnit/packagingSize pair is fine so long as the product

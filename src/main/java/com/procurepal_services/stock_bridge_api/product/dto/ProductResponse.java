@@ -133,7 +133,9 @@ public record ProductResponse(
         List<com.procurepal_services.stock_bridge_api.selling.BranchPriceService.ListPrice> branchPrices,
         // V119: its group (the same product in other sizes or colours); absent when on its own.
         UUID groupId,
-        String groupName) {
+        String groupName,
+        // V120: shown on the branch's shared catalogue (true unless the product is kept off it).
+        boolean onCatalogue) {
 
     /** The same product with its own prices at branches (V107); null or empty leaves it absent. */
     public ProductResponse withBranchPrices(List<com.procurepal_services.stock_bridge_api.selling.BranchPriceService.ListPrice> prices) {
@@ -141,7 +143,7 @@ public record ProductResponse(
                 expectedQuantity, sourceProductId, preferredVendorName, lowStockThreshold, brand, unitOfMeasure, packagingUnit,
                 packagingSize, imageUrl, unitOptions, active, isLowStock, createdAt, updatedAt, warnings, hasMultiplePacks,
                 categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit, branchStock, areaStock, measures, usedInUnit,
-                countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, prices == null || prices.isEmpty() ? null : prices, groupId, groupName);
+                countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, prices == null || prices.isEmpty() ? null : prices, groupId, groupName, onCatalogue);
     }
 
     /** The same product, saying which branches it is for (V92). */
@@ -150,7 +152,7 @@ public record ProductResponse(
                 expectedQuantity, sourceProductId, preferredVendorName, lowStockThreshold, brand, unitOfMeasure, packagingUnit,
                 packagingSize, imageUrl, unitOptions, active, isLowStock, createdAt, updatedAt, warnings, hasMultiplePacks,
                 categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit, branchStock, areaStock, measures, usedInUnit,
-                countIn, madeHere, estimatedCost, forAllBranches, branches, branchPrices, groupId, groupName);
+                countIn, madeHere, estimatedCost, forAllBranches, branches, branchPrices, groupId, groupName, onCatalogue);
     }
 
     /**
@@ -226,7 +228,8 @@ public record ProductResponse(
                 null,
                 null,
                 product.getProductGroup() == null ? null : product.getProductGroup().getId(),
-                product.getProductGroup() == null ? null : product.getProductGroup().getName());
+                product.getProductGroup() == null ? null : product.getProductGroup().getName(),
+                product.isOnCatalogue());
     }
 
     /**
@@ -240,7 +243,7 @@ public record ProductResponse(
                 expected, sourceProductId, preferredVendorName, lowStockThreshold, brand, unitOfMeasure,
                 packagingUnit, packagingSize, imageUrl, unitOptions, active, isLowStock, createdAt, updatedAt,
                 warnings, hasMultiplePacks, categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit,
-                branchStock, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName);
+                branchStock, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName, onCatalogue);
     }
 
     /**
@@ -253,7 +256,7 @@ public record ProductResponse(
                 expectedQuantity, sourceProductId, preferredVendorName, figure.lowStockThreshold(), brand, unitOfMeasure,
                 packagingUnit, packagingSize, imageUrl, unitOptions, active, figure.isLowStock(), createdAt, updatedAt,
                 warnings, hasMultiplePacks, categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit,
-                branchStock, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName);
+                branchStock, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName, onCatalogue);
     }
 
     /** The same product with its figure at each branch the person sees (V52) - the product page only. */
@@ -263,7 +266,7 @@ public record ProductResponse(
                 expectedQuantity, sourceProductId, preferredVendorName, lowStockThreshold, brand, unitOfMeasure,
                 packagingUnit, packagingSize, imageUrl, unitOptions, active, isLowStock, createdAt, updatedAt,
                 warnings, hasMultiplePacks, categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit,
-                figures, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName);
+                figures, areaStock, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName, onCatalogue);
     }
 
     /** The same product with its figure in each area (V60) of the branches the person sees that have areas. */
@@ -273,6 +276,6 @@ public record ProductResponse(
                 expectedQuantity, sourceProductId, preferredVendorName, lowStockThreshold, brand, unitOfMeasure,
                 packagingUnit, packagingSize, imageUrl, unitOptions, active, isLowStock, createdAt, updatedAt,
                 warnings, hasMultiplePacks, categoryId, categoryName, unitPriceEntered, unitPriceEnteredUnit,
-                branchStock, figures, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName);
+                branchStock, figures, measures, usedInUnit, countIn, madeHere, estimatedCost, forAllBranches, forBranchIds, branchPrices, groupId, groupName, onCatalogue);
     }
 }

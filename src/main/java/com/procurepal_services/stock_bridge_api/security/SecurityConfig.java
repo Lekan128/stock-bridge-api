@@ -94,6 +94,10 @@ public class SecurityConfig {
         // check, the handler looks up by it alone and can touch only that supplier's reply; limited per
         // address. See PublicPriceRequestController.
         "/api/public/price-requests/**",
+        // A customer opening a shop's catalogue link, /s/<name> (GADGET_SELLERS_PLAN.md section 9). No account by design;
+        // the name finds one branch's link. Same HAZARD as the rest of this list (no principal, tenant filter off):
+        // ShareService names the company in every query. Limited per address. See PublicCatalogueController.
+        "/api/public/catalogue/**",
         // Try the demo (TRY_THE_DEMO_PLAN.md): a visitor with no account asks for a demo of their own, and the
         // landing page asks whether to show the button. Same HAZARD as the rest of this list (no principal, tenant
         // filter off); VisitorDemoService names what it reads in every query. A new demo needs a Cloudflare

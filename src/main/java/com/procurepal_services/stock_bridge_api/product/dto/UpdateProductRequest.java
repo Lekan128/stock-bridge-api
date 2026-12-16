@@ -110,7 +110,23 @@ public record UpdateProductRequest(
         java.util.List<CreateProductRequest.BranchPriceInput> branchPrices,
         /** Its group (V119); clearGroup takes it out of its group. Both absent: left as it is. */
         UUID groupId,
-        Boolean clearGroup) {
+        Boolean clearGroup,
+        /** "Show on shared catalogue" (V120); absent leaves it. */
+        Boolean onCatalogue) {
+
+    /** The shape before Share products (V120). */
+    public UpdateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold, Boolean active,
+            Boolean removeImage, String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, UUID categoryId,
+            Boolean clearCategory, String barcode, String unitPriceUnit, Boolean clearUnitPrice,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures, String usedInUnit,
+            java.util.List<String> countIn, BigDecimal estimatedCost, Boolean clearEstimatedCost,
+            java.util.List<UUID> branchIds, Boolean allBranches,
+            java.util.List<CreateProductRequest.BranchPriceInput> branchPrices, UUID groupId, Boolean clearGroup) {
+        this(name, sku, description, unitPrice, lowStockThreshold, active, removeImage, unitOfMeasure, packagingUnit,
+                packagingSize, categoryId, clearCategory, barcode, unitPriceUnit, clearUnitPrice, measures, usedInUnit,
+                countIn, estimatedCost, clearEstimatedCost, branchIds, allBranches, branchPrices, groupId, clearGroup, null);
+    }
 
     /** The shape before groups (V119). */
     public UpdateProductRequest(

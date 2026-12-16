@@ -64,5 +64,7 @@ public record ProductSyncRow(
         List<com.procurepal_services.stock_bridge_api.selling.BranchPriceService.ListPrice> branchPrices,
         // V119: its group, so the phone shows and picks groups offline; absent when on its own.
         UUID groupId,
-        String groupName) {
+        String groupName,
+        // V120: shown on the branch's shared catalogue.
+        boolean onCatalogue) {
 }

@@ -234,7 +234,8 @@ public class ProductSyncService {
                         forBranches.getOrDefault(product.getId(), List.of()),
                         branchPrices.get(product.getId()),
                         product.getProductGroup() == null ? null : product.getProductGroup().getId(),
-                        product.getProductGroup() == null ? null : product.getProductGroup().getName()))
+                        product.getProductGroup() == null ? null : product.getProductGroup().getName(),
+                        product.isOnCatalogue()))
                 .toList();
     }
 
