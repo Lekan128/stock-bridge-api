@@ -52,8 +52,10 @@ public class SaleController {
             @RequestParam(defaultValue = "12") int limit,
             // V92: the till's branch - only products for it.
             @RequestParam(required = false) UUID branchId,
+            // The area being sold from - only what it has (owner, 2026-12-17). Absent: the whole branch.
+            @RequestParam(required = false) UUID areaId,
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
-        return saleTilesService.tiles(principal.getClientId(), limit, branchId);
+        return saleTilesService.tiles(principal.getClientId(), limit, branchId, areaId);
     }
 
     /**

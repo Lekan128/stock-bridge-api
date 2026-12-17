@@ -183,6 +183,14 @@ public class Client {
     @Builder.Default
     private boolean keepsBills = false;
 
+    /**
+     * "Only show products with a price" (V122; owner, 2026-12-17): on, Record a sale leaves out a product with no
+     * selling price (search still finds it). Off, every product is shown and the price is typed on the sale.
+     */
+    @Column(name = "till_only_priced", nullable = false)
+    @Builder.Default
+    private boolean tillOnlyPriced = true;
+
     /** Groups (V119, GADGET_SELLERS_PLAN.md §4): the same product in sizes or colours, kept together. Off until turned on. */
     @Column(name = "uses_groups", nullable = false)
     @Builder.Default

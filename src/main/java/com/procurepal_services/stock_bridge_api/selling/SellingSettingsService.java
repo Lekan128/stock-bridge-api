@@ -194,6 +194,33 @@ public class SellingSettingsService {
     }
 
     /**
+     * The owner choosing whether Record a sale shows only products with a selling price (V122; owner, 2026-12-17). It
+     * changes what the till shows, never what can be sold: search finds an unpriced product either way.
+     */
+    @Transactional
+    public SellingSettingsResponse updateTillOnlyPriced(boolean on, UUID actingUserId) {
+        Client client = currentClient();
+        if (client.isTillOnlyPriced() != on) {
+            User actor = userRepository.findById(actingUserId).orElse(null);
+            client.setTillOnlyPriced(on);
+            clientRepository.save(client);
+            changeRepository.save(ClientSettingChange.builder()
+                    .clientId(client.getId())
+                    .setting(ClientSettingChange.TILL_ONLY_PRICED)
+                    .oldValue(Boolean.toString(!on))
+                    .newValue(Boolean.toString(on))
+                    .source(SettingChangeSource.OWNER)
+                    .changedBy(actingUserId)
+                    .changedByKind(ChangedByKind.TENANT_USER)
+                    .changedByUsername(actor == null ? "unknown" : actor.getUsername())
+                    .changedAt(OffsetDateTime.now())
+                    .build());
+            log.info("Till shows only priced products {} for client={} by {}", on ? "on" : "off", client.getId(), actingUserId);
+        }
+        return responseFor(client);
+    }
+
+    /**
      * The owner turning "Tabs (pay later)" on or off (V118, set-up step 3c); set-up turns it on with {@code SETUP}.
      * Needs selling on to turn it on. Bills already open stay open either way: turning it off only takes Bills off
      * Record a sale at a branch with no tables.
@@ -387,6 +414,9 @@ public class SellingSettingsService {
         ClientSettingChange keepsBills = changeRepository
                 .findFirstByClientIdAndSettingOrderByChangedAtDesc(client.getId(), ClientSettingChange.KEEPS_BILLS)
                 .orElse(null);
+        ClientSettingChange onlyPriced = changeRepository
+                .findFirstByClientIdAndSettingOrderByChangedAtDesc(client.getId(), ClientSettingChange.TILL_ONLY_PRICED)
+                .orElse(null);
         return new SellingSettingsResponse(
                 client.isSellsStock(),
                 sellingPolicy.canChooseToSellStock(client),
@@ -408,7 +438,10 @@ public class SellingSettingsService {
                 client.isBranchPrices(),
                 client.isKeepsBills(),
                 keepsBills == null ? null : keepsBills.getChangedAt(),
-                keepsBills == null ? null : changedByName(keepsBills));
+                keepsBills == null ? null : changedByName(keepsBills),
+                client.isTillOnlyPriced(),
+                onlyPriced == null ? null : onlyPriced.getChangedAt(),
+                onlyPriced == null ? null : changedByName(onlyPriced));
     }
 
     // ---------------------------------------------------------------- old prices (section 4.6.3)

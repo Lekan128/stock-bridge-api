@@ -62,6 +62,15 @@ public class SellingSettingsController {
         return sellingSettingsService.updateKeepsBills(request.on(), null, principal.getUserId());
     }
 
+    /** "Only show products with a price" on Record a sale (V122): the owner's switch. */
+    @PutMapping("/only-priced")
+    @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")
+    public SellingSettingsResponse updateTillOnlyPriced(
+            @Valid @RequestBody com.procurepal_services.stock_bridge_api.selling.dto.MadeHereSettingRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sellingSettingsService.updateTillOnlyPriced(request.on(), principal.getUserId());
+    }
+
     /** "Count cash at open and close" (V97, selling till Step 13): the owner's switch. */
     @PutMapping("/counts-cash")
     @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")
