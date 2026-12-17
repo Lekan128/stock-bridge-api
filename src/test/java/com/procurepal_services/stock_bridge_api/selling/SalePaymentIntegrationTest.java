@@ -204,6 +204,7 @@ class SalePaymentIntegrationTest {
         UUID water = product(shop, "Water");
         UUID coke = product(shop, "Coke");
         UUID beans = product(shop, "Beans");
+        java.util.List.of(water, coke, beans).forEach(this::price);
         stockIn(shop, water, 10);
         stockIn(shop, coke, 10);
         stockOut(shop, coke, sale(1, "500", UUID.randomUUID(), "CASH"));
@@ -219,6 +220,50 @@ class SalePaymentIntegrationTest {
 
         assertThat(restTemplate.exchange("/api/sales/tiles?limit=2", HttpMethod.GET, new HttpEntity<>(auth(shop)), String.class)
                 .getBody()).doesNotContain(beans.toString());
+    }
+
+    /** Selling from an area, the tiles are that area's products and what's made here - not another area's. */
+    @Test
+    void tilesAtAnAreaAreOnlyWhatThatAreaHas() {
+        Shop shop = shop("Areas Tiles Shop");
+        UUID water = product(shop, "Water");
+        UUID phone = product(shop, "Phone");
+        price(water);
+        price(phone);
+        stockIn(shop, water, 10);
+        stockOut(shop, water, sale(1, "500", UUID.randomUUID(), "CASH"));
+        String branch = (String) ((java.util.List<Map<String, Object>>) get(shop, "/api/branches", Map.class).getBody().get("branches"))
+                .get(0).get("id");
+        // A second area: from here each area has its own figures, what was there staying in the first.
+        send(shop, HttpMethod.POST, "/api/branches/" + branch + "/areas",
+                Map.of("areas", java.util.List.of(Map.of("name", "Shop floor", "keepsStock", true))), String.class);
+        UUID store = jdbcTemplate.queryForObject("SELECT area_id FROM area_stock WHERE product_id = ?", UUID.class, water);
+        UUID floor = jdbcTemplate.queryForObject(
+                "SELECT id FROM areas WHERE branch_id = CAST(? AS uuid) AND name = 'Shop floor'", UUID.class, branch);
+
+        assertThat(get(shop, "/api/sales/tiles?areaId=" + store, String.class).getBody())
+                .contains(water.toString()).doesNotContain(phone.toString());
+        assertThat(get(shop, "/api/sales/tiles?areaId=" + floor, String.class).getBody()).isEqualTo("[]");
+        assertThat(get(shop, "/api/sales/tiles", String.class).getBody()).contains(water.toString(), phone.toString());
+    }
+
+    /** "Only show products with a price" (V122): on to start, and the tiles follow it. */
+    @Test
+    void tilesLeaveOutProductsWithNoPriceUntilTheOwnerTurnsThatOff() {
+        Shop shop = shop("Unpriced Shop");
+        UUID water = product(shop, "Water");
+        UUID phone = product(shop, "Phone");
+        price(water);
+
+        assertThat(get(shop, "/api/company/selling", Map.class).getBody()).containsEntry("tillOnlyPriced", true);
+        assertThat(get(shop, "/api/sales/tiles", String.class).getBody())
+                .contains(water.toString()).doesNotContain(phone.toString());
+
+        assertThat(send(shop, HttpMethod.PUT, "/api/company/selling/only-priced", Map.of("on", false), Map.class).getBody())
+                .containsEntry("tillOnlyPriced", false)
+                .containsKeys("tillOnlyPricedChangedAt", "tillOnlyPricedChangedByName");
+        assertThat(get(shop, "/api/sales/tiles", String.class).getBody())
+                .contains(water.toString(), phone.toString());
     }
 
     // ------------------------------------------------------------------------- helpers ----
@@ -852,6 +897,10 @@ class SalePaymentIntegrationTest {
 
     private <T> ResponseEntity<T> get(Shop shop, String path, Class<T> type) {
         return restTemplate.exchange(path, HttpMethod.GET, new HttpEntity<>(auth(shop)), type);
+    }
+
+    private void price(UUID productId) {
+        jdbcTemplate.update("UPDATE products SET unit_price = 500 WHERE id = ?", productId);
     }
 
     private UUID product(Shop shop, String name) {

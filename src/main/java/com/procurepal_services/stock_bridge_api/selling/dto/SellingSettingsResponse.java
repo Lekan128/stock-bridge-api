@@ -45,5 +45,9 @@ public record SellingSettingsResponse(
         /** V118: "Bills (pay later)" - Record a sale opens on Bills at a branch with no tables. */
         boolean keepsBills,
         OffsetDateTime keepsBillsChangedAt,
-        String keepsBillsChangedByName) {
+        String keepsBillsChangedByName,
+        /** V122: "Only show products with a price" - Record a sale leaves out a product with no selling price. */
+        boolean tillOnlyPriced,
+        OffsetDateTime tillOnlyPricedChangedAt,
+        String tillOnlyPricedChangedByName) {
 }
