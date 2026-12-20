@@ -228,6 +228,8 @@ public class ProductSyncService {
                         product.getMeasures() == null || product.getMeasures().isEmpty() ? null : product.getMeasures(),
                         product.getUsedInUnit(),
                         product.getCountIn() == null || product.getCountIn().isEmpty() ? null : product.getCountIn(),
+                        product.getSellIn() == null || product.getSellIn().isEmpty() ? null : product.getSellIn(),
+                        product.getUnitPrices() == null || product.getUnitPrices().isEmpty() ? null : product.getUnitPrices(),
                         counts.get(product.getId()),
                         product.isMadeHere(),
                         product.isForAllBranches(),

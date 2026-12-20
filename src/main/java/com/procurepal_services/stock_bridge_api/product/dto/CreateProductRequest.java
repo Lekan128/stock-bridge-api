@@ -135,7 +135,30 @@ public record CreateProductRequest(
         /** Its group (V119), or none. */
         UUID groupId,
         /** "Show on shared catalogue" (V120); absent is on. */
-        Boolean onCatalogue) {
+        Boolean onCatalogue,
+        /**
+         * V123 (SELL_IN_UNITS_PLAN.md): the units it is sold in, as unit keys, the first what a sale opens in. Absent or
+         * empty: every unit.
+         */
+        java.util.List<String> sellIn,
+        /** V123: a price typed for one of a unit other than {@code unitPriceUnit}'s, by unit key; blank ones worked out. */
+        java.util.Map<String, @DecimalMin(value = "0", inclusive = true) BigDecimal> unitPrices) {
+
+    /** The shape before sell in (V123). */
+    public CreateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold,
+            String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, InitialVendor initialVendor,
+            UUID categoryId, String barcode, String unitPriceUnit,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures,
+            String usedInUnit, java.util.List<String> countIn, java.util.List<SupplierLink> suppliers,
+            OpeningStock openingStock, Boolean madeHere, BigDecimal estimatedCost, java.util.List<UUID> branchIds,
+            Boolean allBranches, java.util.List<BranchPriceInput> branchPrices, UUID photoFromProductId, UUID groupId,
+            Boolean onCatalogue) {
+        this(name, sku, description, unitPrice, lowStockThreshold, unitOfMeasure, packagingUnit, packagingSize,
+                initialVendor, categoryId, barcode, unitPriceUnit, measures, usedInUnit, countIn, suppliers, openingStock,
+                madeHere, estimatedCost, branchIds, allBranches, branchPrices, photoFromProductId, groupId, onCatalogue,
+                null, null);
+    }
 
     /** The shape before Share products (V120). */
     public CreateProductRequest(
@@ -179,7 +202,15 @@ public record CreateProductRequest(
 
     /** One branch's own price for this product (V107, BRANCH_PRICES_PLAN.md); a null price uses the main price. */
     public record BranchPriceInput(@jakarta.validation.constraints.NotNull UUID branchId,
-            @DecimalMin(value = "0", inclusive = true) BigDecimal price) {}
+            @DecimalMin(value = "0", inclusive = true) BigDecimal price,
+            /** V123: its own prices per unit at this branch, by unit key; absent leaves them, empty takes them off. */
+            java.util.Map<String, @DecimalMin(value = "0", inclusive = true) BigDecimal> unitPrices) {
+
+        /** Before a price per unit (V123). */
+        public BranchPriceInput(UUID branchId, BigDecimal price) {
+            this(branchId, price, null);
+        }
+    }
 
     /** The shape before prices per branch (V107). */
     public CreateProductRequest(

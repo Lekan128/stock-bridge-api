@@ -556,6 +556,15 @@ public class ProductManagementService {
         if (keepsSellingPrice && sellingPricePermission.allows(actingUserId) && !branchPricesOn) {
             sellingPriceService.apply(product, request.unitPrice(), request.unitPriceUnit());
         }
+        // Sell in other units (V123): what it is sold in, and a price per unit beside the main one. A marketplace
+        // seller's listing has the one price; per unit it is for a company's own till.
+        if (keepsSellingPrice && !sellingPolicy.requiresSellingPrice(owner)) {
+            product.setSellIn(new ArrayList<>(com.procurepal_services.stock_bridge_api.selling.UnitPrices.sellIn(product, request.sellIn())));
+            if (sellingPricePermission.allows(actingUserId) && !branchPricesOn) {
+                product.setUnitPrices(new java.util.LinkedHashMap<>(com.procurepal_services.stock_bridge_api.selling.UnitPrices.prices(
+                        product, request.unitPrices(), product.getSellIn())));
+            }
+        }
 
         List<String> warnings = new ArrayList<>();
         if (hasContent(image)) {
@@ -838,6 +847,28 @@ public class ProductManagementService {
         }
         sellingPriceService.recordIfChanged(
                 product, priceBefore, ProductPriceChange.Source.FORM, principal == null ? null : principal.getUserId());
+        // Sell in other units (V123, SELL_IN_UNITS_PLAN.md): what it is sold in, then each unit's own price. Units it no
+        // longer has drop out of both, as count_in does. Typing a different price for a unit is a change of price.
+        if (keepsSellingPrice && !requiresSellingPrice) {
+            product.setSellIn(new ArrayList<>(request.sellIn() != null
+                    ? com.procurepal_services.stock_bridge_api.selling.UnitPrices.sellIn(product, request.sellIn())
+                    : com.procurepal_services.stock_bridge_api.selling.UnitPrices.keepSellIn(product)));
+            if (!branchPricesOn) {
+                java.util.Map<String, BigDecimal> unitPricesBefore = new java.util.LinkedHashMap<>(
+                        product.getUnitPrices() == null ? java.util.Map.of() : product.getUnitPrices());
+                java.util.Map<String, BigDecimal> kept =
+                        com.procurepal_services.stock_bridge_api.selling.UnitPrices.keepPrices(product, unitPricesBefore);
+                java.util.Map<String, BigDecimal> unitPricesAfter = request.unitPrices() != null
+                        ? com.procurepal_services.stock_bridge_api.selling.UnitPrices.prices(product, request.unitPrices(), product.getSellIn())
+                        : kept;
+                if (!sameUnitPrices(kept, unitPricesAfter)) {
+                    sellingPricePermission.require(principal == null ? null : principal.getUserId());
+                }
+                product.setUnitPrices(new java.util.LinkedHashMap<>(unitPricesAfter));
+                sellingPriceService.recordUnitPrices(product, null, kept, unitPricesAfter, product.getUnitPrice(),
+                        principal == null ? null : principal.getUserId());
+            }
+        }
         if (branchPricesOn) {
             List<com.procurepal_services.stock_bridge_api.product.dto.CreateProductRequest.BranchPriceInput> inputs =
                     request.branchPrices() != null || request.unitPrice() == null
@@ -933,7 +964,31 @@ public class ProductManagementService {
             branchPriceService.setAtBranch(product, input.branchId(), input.price(), unit, userId);
             changed = true;
         }
+        // Its own prices per unit at each branch (V123), beside that branch's main price - the unit of which is the
+        // one the main price is typed per, so it isn't one of them.
         if (changed) {
+            com.procurepal_services.stock_bridge_api.selling.SellingPriceService.Snapshot one = branchPriceService.onePrice(product.getId());
+            if (one != null) {
+                product.setUnitPrice(one.unitPrice());
+                product.setUnitPriceEntered(one.entered());
+                product.setUnitPriceEnteredUnit(one.enteredUnit());
+            }
+        }
+        for (var input : inputs) {
+            if (input.unitPrices() == null || input.price() == null) {
+                continue;
+            }
+            java.util.Map<String, BigDecimal> wanted = com.procurepal_services.stock_bridge_api.selling.UnitPrices.prices(
+                    product, input.unitPrices(), product.getSellIn());
+            if (branchPriceService.unitPricesCurrentAt(product, input.branchId(), wanted)) {
+                continue;
+            }
+            sellingPricePermission.require(userId);
+            branchPriceService.setUnitPricesAtBranch(product, input.branchId(), wanted, userId);
+            changed = true;
+        }
+        if (changed) {
+            product.setUnitPrices(new java.util.LinkedHashMap<>(branchPriceService.oneUnitPrices(product.getId())));
             // The entity is saved again after this: it carries the one price the branch prices now give it.
             com.procurepal_services.stock_bridge_api.selling.SellingPriceService.Snapshot one = branchPriceService.onePrice(product.getId());
             if (one != null) {
@@ -1232,6 +1287,17 @@ public class ProductManagementService {
      * The units a count of the product opens in (V84), each one of its units, as unit keys, in the order given and
      * once each. Empty: its pack and its stock unit.
      */
+    /** Two sets of prices per unit hold the same prices (V123). */
+    private static boolean sameUnitPrices(java.util.Map<String, BigDecimal> a, java.util.Map<String, BigDecimal> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        return a.entrySet().stream().allMatch(entry -> {
+            BigDecimal other = b.get(entry.getKey());
+            return other != null && other.compareTo(entry.getValue()) == 0;
+        });
+    }
+
     private List<String> countIn(Product product, List<String> requested) {
         if (requested == null || requested.isEmpty()) {
             return List.of();
