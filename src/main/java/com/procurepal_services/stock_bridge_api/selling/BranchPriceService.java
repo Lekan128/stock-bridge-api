@@ -44,7 +44,14 @@ public class BranchPriceService {
     public enum Uses { MAIN, OWN, SAME_AS }
 
     /** One product's price in one list: per stock unit, and as typed with its unit when typed per a pack. */
-    public record ListPrice(UUID priceListId, BigDecimal unitPrice, BigDecimal unitPriceEntered, String unitPriceEnteredUnit) {}
+    public record ListPrice(UUID priceListId, BigDecimal unitPrice, BigDecimal unitPriceEntered, String unitPriceEnteredUnit,
+            Map<String, BigDecimal> unitPrices) {
+
+        /** Before a price per unit (V123). */
+        public ListPrice(UUID priceListId, BigDecimal unitPrice, BigDecimal unitPriceEntered, String unitPriceEnteredUnit) {
+            this(priceListId, unitPrice, unitPriceEntered, unitPriceEnteredUnit, Map.of());
+        }
+    }
 
     public boolean isOn(UUID clientId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT branch_prices FROM clients WHERE id = :id",
@@ -96,7 +103,8 @@ public class BranchPriceService {
             return result;
         }
         jdbc.query("""
-                SELECT lp.product_id, lp.price_list_id, lp.unit_price, lp.unit_price_entered, lp.unit_price_entered_unit
+                SELECT lp.product_id, lp.price_list_id, lp.unit_price, lp.unit_price_entered, lp.unit_price_entered_unit,
+                       lp.unit_prices::text AS unit_prices
                 FROM price_list_prices lp
                 WHERE lp.client_id = :clientId AND lp.product_id IN (:ids)
                   AND EXISTS (SELECT 1 FROM branches b WHERE b.price_list_id = lp.price_list_id AND b.is_active
@@ -107,7 +115,8 @@ public class BranchPriceService {
                 rs -> {
                     result.computeIfAbsent(rs.getObject("product_id", UUID.class), id -> new ArrayList<>()).add(new ListPrice(
                             rs.getObject("price_list_id", UUID.class), rs.getBigDecimal("unit_price"),
-                            rs.getBigDecimal("unit_price_entered"), rs.getString("unit_price_entered_unit")));
+                            rs.getBigDecimal("unit_price_entered"), rs.getString("unit_price_entered_unit"),
+                            UnitPrices.parse(rs.getString("unit_prices"))));
                 });
         return result;
     }
@@ -170,8 +179,9 @@ public class BranchPriceService {
                 if (current != null) {
                     jdbc.update("""
                             INSERT INTO price_list_prices (price_list_id, product_id, client_id, unit_price, unit_price_entered,
-                                                           unit_price_entered_unit, updated_at, updated_by)
-                            SELECT :next, product_id, client_id, unit_price, unit_price_entered, unit_price_entered_unit, now(), updated_by
+                                                           unit_price_entered_unit, unit_prices, updated_at, updated_by)
+                            SELECT :next, product_id, client_id, unit_price, unit_price_entered, unit_price_entered_unit, unit_prices,
+                                   now(), updated_by
                             FROM price_list_prices WHERE price_list_id = :current
                             """, new MapSqlParameterSource().addValue("next", next).addValue("current", current));
                 }
@@ -285,14 +295,90 @@ public class BranchPriceService {
      */
     @Transactional(readOnly = true)
     public BigDecimal usualAt(Product product, UUID branchId) {
+        return usualAt(product, branchId, null);
+    }
+
+    /**
+     * The usual price per stock unit for a sale line in {@code option} (V123, SELL_IN_UNITS_PLAN.md): its own price for
+     * one of that unit when it has one - a bucket at 70,000 is 7,000 a litre - else the main price. Null option: the
+     * main price per stock unit, as before.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal usualAt(Product product, UUID branchId, com.procurepal_services.stock_bridge_api.product.unit.UnitOption option) {
         if (branchId == null || !isOn(product.getClientId())) {
-            return product.getUnitPrice();
+            return UnitPrices.usualPerStockUnit(option, product.getUnitPrice(), product.getUnitPriceEntered(),
+                    product.getUnitPriceEnteredUnit(), product.getUnitPrices());
         }
-        List<BigDecimal> found = jdbc.queryForList(
-                "SELECT lp.unit_price FROM price_list_prices lp JOIN branches b ON b.price_list_id = lp.price_list_id"
-                        + " WHERE b.id = :branchId AND lp.product_id = :productId",
-                new MapSqlParameterSource().addValue("branchId", branchId).addValue("productId", product.getId()), BigDecimal.class);
+        String key = option == null ? null : com.procurepal_services.stock_bridge_api.product.unit.UnitOptions.key(option);
+        List<BigDecimal> found = new ArrayList<>();
+        jdbc.query("""
+                SELECT lp.unit_price, lp.unit_price_entered, lp.unit_price_entered_unit, (lp.unit_prices ->> :key)::numeric AS own
+                FROM price_list_prices lp JOIN branches b ON b.price_list_id = lp.price_list_id
+                WHERE b.id = :branchId AND lp.product_id = :productId
+                """,
+                new MapSqlParameterSource("branchId", branchId).addValue("productId", product.getId()).addValue("key", key == null ? "" : key),
+                rs -> {
+                    BigDecimal own = rs.getBigDecimal("own");
+                    found.add(UnitPrices.usualPerStockUnit(option, rs.getBigDecimal("unit_price"),
+                            rs.getBigDecimal("unit_price_entered"), rs.getString("unit_price_entered_unit"),
+                            own == null || key == null ? Map.of() : Map.of(key, own)));
+                });
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * A product's own prices per unit at a branch (V123, SELL_IN_UNITS_PLAN.md), the whole set, for every branch sharing
+     * its list. They sit beside the branch's main price, so a branch with no price there yet keeps none.
+     */
+    @Transactional
+    public void setUnitPricesAtBranch(Product product, UUID branchId, Map<String, BigDecimal> prices, UUID userId) {
+        UUID clientId = product.getClientId();
+        requireOn(clientId);
+        UUID list = branchList(clientId, branchId);
+        if (list == null) {
+            throw new BranchPriceException(branchName(branchId) + " has no prices yet.");
+        }
+        requireMayChange(clientId, list, userId);
+        Map<String, BigDecimal> before = unitPricesIn(list, product.getId());
+        if (before == null) {
+            return;
+        }
+        Map<String, BigDecimal> after = prices == null ? Map.of() : prices;
+        jdbc.update("""
+                UPDATE price_list_prices SET unit_prices = CAST(:prices AS jsonb), updated_at = now(), updated_by = :userId
+                WHERE price_list_id = :list AND product_id = :productId
+                """, new MapSqlParameterSource().addValue("prices", UnitPrices.json(after)).addValue("userId", userId)
+                        .addValue("list", list).addValue("productId", product.getId()));
+        SellingPriceService.Snapshot main = current(list, product.getId());
+        sellingPriceService.recordUnitPrices(product, list, before, after, main == null ? null : main.unitPrice(), userId);
+        refreshOnePrice(clientId, null, product.getId());
+        logChange(clientId, product.getId());
+    }
+
+    /** Whether the prices per unit sent for a branch are the ones it has; true while the switch is off. */
+    @Transactional(readOnly = true)
+    public boolean unitPricesCurrentAt(Product product, UUID branchId, Map<String, BigDecimal> prices) {
+        if (!isOn(product.getClientId())) {
+            return true;
+        }
+        UUID list = branchList(product.getClientId(), branchId);
+        Map<String, BigDecimal> now = list == null ? null : unitPricesIn(list, product.getId());
+        return UnitPrices.same(now == null ? Map.of() : now, prices == null ? Map.of() : prices);
+    }
+
+    /** The one copy's prices per unit, as products.unit_prices now holds them, for an entity about to be saved. */
+    @Transactional(readOnly = true)
+    public Map<String, BigDecimal> oneUnitPrices(UUID productId) {
+        List<String> found = jdbc.queryForList("SELECT unit_prices::text FROM products WHERE id = :id",
+                new MapSqlParameterSource("id", productId), String.class);
+        return found.isEmpty() ? Map.of() : UnitPrices.parse(found.get(0));
+    }
+
+    private Map<String, BigDecimal> unitPricesIn(UUID list, UUID productId) {
+        List<String> found = jdbc.queryForList(
+                "SELECT unit_prices::text FROM price_list_prices WHERE price_list_id = :list AND product_id = :productId",
+                new MapSqlParameterSource().addValue("list", list).addValue("productId", productId), String.class);
+        return found.isEmpty() ? null : UnitPrices.parse(found.get(0));
     }
 
     /** A product's price at a branch as it now stands (null: none there yet). */
@@ -347,8 +433,9 @@ public class BranchPriceService {
         String one = productId == null ? "" : " AND lp.product_id = :productId";
         jdbc.update("""
                 UPDATE products p SET unit_price = src.unit_price, unit_price_entered = src.unit_price_entered,
-                                      unit_price_entered_unit = src.unit_price_entered_unit
-                FROM (SELECT DISTINCT ON (lp.product_id) lp.product_id, lp.unit_price, lp.unit_price_entered, lp.unit_price_entered_unit
+                                      unit_price_entered_unit = src.unit_price_entered_unit, unit_prices = src.unit_prices
+                FROM (SELECT DISTINCT ON (lp.product_id) lp.product_id, lp.unit_price, lp.unit_price_entered, lp.unit_price_entered_unit,
+                             lp.unit_prices
                       FROM price_list_prices lp
                       WHERE lp.client_id = :clientId""" + one + """
 
@@ -359,7 +446,8 @@ public class BranchPriceService {
                 """, params);
         if (productId != null) {
             jdbc.update("""
-                    UPDATE products p SET unit_price = NULL, unit_price_entered = NULL, unit_price_entered_unit = NULL
+                    UPDATE products p SET unit_price = NULL, unit_price_entered = NULL, unit_price_entered_unit = NULL,
+                                          unit_prices = '{}'::jsonb
                     WHERE p.id = :productId AND NOT EXISTS (
                         SELECT 1 FROM price_list_prices lp JOIN branches b ON b.price_list_id = lp.price_list_id
                         WHERE lp.product_id = p.id)
@@ -371,12 +459,12 @@ public class BranchPriceService {
     private void copyOnePrices(UUID clientId, UUID list) {
         jdbc.update("""
                 INSERT INTO price_list_prices (price_list_id, product_id, client_id, unit_price, unit_price_entered,
-                                               unit_price_entered_unit, updated_at)
-                SELECT :list, p.id, p.client_id, p.unit_price, p.unit_price_entered, p.unit_price_entered_unit, now()
+                                               unit_price_entered_unit, unit_prices, updated_at)
+                SELECT :list, p.id, p.client_id, p.unit_price, p.unit_price_entered, p.unit_price_entered_unit, p.unit_prices, now()
                 FROM products p WHERE p.client_id = :clientId AND p.unit_price IS NOT NULL
                 ON CONFLICT (price_list_id, product_id) DO UPDATE SET unit_price = EXCLUDED.unit_price,
                     unit_price_entered = EXCLUDED.unit_price_entered, unit_price_entered_unit = EXCLUDED.unit_price_entered_unit,
-                    updated_at = now()
+                    unit_prices = EXCLUDED.unit_prices, updated_at = now()
                 """, new MapSqlParameterSource().addValue("list", list).addValue("clientId", clientId));
     }
 

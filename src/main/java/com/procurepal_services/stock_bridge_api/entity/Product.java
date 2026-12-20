@@ -317,6 +317,24 @@ public class Product extends TenantAwareEntity {
     private List<String> countIn = new java.util.ArrayList<>();
 
     /**
+     * The units it is sold in (V123, SELL_IN_UNITS_PLAN.md), as unit keys in order: ["Portion", "BUCKET:10"]. The
+     * first is what a sale line opens in. Empty: every unit it has, as before.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "sell_in", nullable = false)
+    @Builder.Default
+    private List<String> sellIn = new java.util.ArrayList<>();
+
+    /**
+     * A price typed for one of a unit other than the main price's (V123): {"BUCKET:10": 70000}. A unit without one
+     * is worked out from {@link #unitPrice}; see {@code UnitPrices}.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "unit_prices", nullable = false)
+    @Builder.Default
+    private java.util.Map<String, BigDecimal> unitPrices = new java.util.LinkedHashMap<>();
+
+    /**
      * Minimum purchasable quantity, mirroring the column default of 1 so an
      * ordinary tenant product built by the existing product endpoints (which know
      * nothing about the marketplace) never lands on 0 and trips the
