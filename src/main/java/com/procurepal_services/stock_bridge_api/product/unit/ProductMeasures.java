@@ -51,6 +51,7 @@ public final class ProductMeasures {
         list.put("Tiya", List.of("Tia"));
         list.put("Kwano", List.of("Kwanno"));
         list.put("Plate", List.of("Plates"));
+        list.put("Portion", List.of("Portions"));
         list.put("Bowl", List.of("Bowls"));
         list.put("Spoon", List.of("Spoons", "Cooking spoon"));
         list.put("Ladle", List.of("Ladles"));

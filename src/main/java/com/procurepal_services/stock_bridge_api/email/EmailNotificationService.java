@@ -6,6 +6,7 @@ import com.procurepal_services.stock_bridge_api.email.template.OrderEmails;
 import com.procurepal_services.stock_bridge_api.email.template.ProductEmails;
 import com.procurepal_services.stock_bridge_api.email.template.SettlementEmails;
 import com.procurepal_services.stock_bridge_api.email.template.SetupEmails;
+import com.procurepal_services.stock_bridge_api.email.template.TalkToUsEmails;
 import com.procurepal_services.stock_bridge_api.email.template.VendorEmails;
 import com.procurepal_services.stock_bridge_api.entity.Client;
 import com.procurepal_services.stock_bridge_api.entity.Order;
@@ -454,6 +455,16 @@ public class EmailNotificationService {
     public void productListReceived(String businessName, String companyId, String whatsapp, int files) {
         dispatcher.dispatchQuietly(() -> SetupEmails.listReceived(
                 recipients.forSetupRequests(), businessName, companyId, whatsapp, files, baseUrl()));
+    }
+
+    /** A Talk to us message, for the team: who, where, and how to reply. */
+    public record TalkToUsAlert(String sender, String companyName, String businessId, String message, String pageLabel,
+            String branchName, String replyOn, String replyTo, boolean photo, OffsetDateTime sentAt) {
+    }
+
+    /** To the support inbox: someone wrote from Talk to us in the app (V124). The phones are told too. */
+    public void talkToUsMessage(TalkToUsAlert alert) {
+        dispatcher.dispatchQuietly(() -> TalkToUsEmails.newMessage(recipients.forSetupRequests(), alert, baseUrl()));
     }
 
     private String baseUrl() {

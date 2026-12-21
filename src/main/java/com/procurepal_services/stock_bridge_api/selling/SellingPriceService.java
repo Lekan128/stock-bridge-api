@@ -168,6 +168,49 @@ public class SellingPriceService {
                 .build());
     }
 
+    /**
+     * Logs each unit whose own price changed (V123, SELL_IN_UNITS_PLAN.md) as one change of that unit's price - "75,000
+     * a bucket → 70,000 a bucket" - where no own price is the one worked out from the main price. {@code priceListId}
+     * names a branch's set of prices; null is the product's one price.
+     */
+    public void recordUnitPrices(Product product, UUID priceListId, java.util.Map<String, BigDecimal> before,
+            java.util.Map<String, BigDecimal> after, BigDecimal perStockUnit, UUID changedBy) {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+        if (before != null) keys.addAll(before.keySet());
+        if (after != null) keys.addAll(after.keySet());
+        if (keys.isEmpty() || product.getId() == null) {
+            return;
+        }
+        List<UnitOption> options = UnitOptions.forRecording(product);
+        for (String key : keys) {
+            Optional<UnitOption> option = UnitOptions.resolveKey(options, key);
+            if (option.isEmpty()) {
+                continue;
+            }
+            BigDecimal worked = perStockUnit == null ? null
+                    : perStockUnit.multiply(option.get().factorToStockUnit()).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal was = before == null || before.get(key) == null ? worked : before.get(key);
+            BigDecimal now = after == null || after.get(key) == null ? worked : after.get(key);
+            if (was == null ? now == null : now != null && was.compareTo(now) == 0) {
+                continue;
+            }
+            priceChangeRepository.save(ProductPriceChange.builder()
+                    .clientId(product.getClientId())
+                    .productId(product.getId())
+                    .priceListId(priceListId)
+                    .oldUnitPrice(was == null ? null : option.get().toStockUnitPrice(was).setScale(2, RoundingMode.HALF_UP))
+                    .newUnitPrice(now == null ? null : option.get().toStockUnitPrice(now).setScale(2, RoundingMode.HALF_UP))
+                    .oldEnteredPrice(was)
+                    .oldEnteredUnit(was == null ? null : option.get().code())
+                    .newEnteredPrice(now)
+                    .newEnteredUnit(now == null ? null : option.get().code())
+                    .source(ProductPriceChange.Source.FORM)
+                    .changedBy(changedBy)
+                    .changedAt(OffsetDateTime.now())
+                    .build());
+        }
+    }
+
     /** The product's price changes, newest first; 404 (ProductNotFoundException) for another company's product. */
     @Transactional(readOnly = true)
     public List<PriceChangeResponse> history(UUID productId) {

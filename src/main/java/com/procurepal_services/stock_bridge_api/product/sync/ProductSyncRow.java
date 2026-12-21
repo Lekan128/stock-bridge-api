@@ -52,6 +52,10 @@ public record ProductSyncRow(
         String usedInUnit,
         // V84: the units a count of it opens in, so an offline count opens in them too. Absent: the default.
         List<String> countIn,
+        // V123 (SELL_IN_UNITS_PLAN.md): the units it is sold in, the first what a sale opens in, and a price typed for
+        // one of a unit other than the main price's - so an offline sale opens in Portion at its own price. Absent: none.
+        List<String> sellIn,
+        java.util.Map<String, BigDecimal> unitPrices,
         // When each area of the branches carried above last counted it - a branch's only area too - and how it was
         // typed (2026-11-10): the count list's "Counted today" at any branch. Absent when never counted there.
         List<com.procurepal_services.stock_bridge_api.branch.dto.CountMark> counts,

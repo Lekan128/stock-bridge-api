@@ -84,6 +84,58 @@ public class PushService {
                 """, new MapSqlParameterSource("users", userIds.toArray(UUID[]::new)),
                 (rs, row) -> new PushSender.Device(rs.getObject("id", UUID.class), rs.getString("endpoint"),
                         rs.getString("p256dh"), rs.getString("auth")));
+        send(devices, message);
+    }
+
+    /** The team's phone (a super admin's), for the team's own alerts: a new Talk to us message (V124). */
+    @Transactional
+    public void subscribeTeam(UUID superAdminId, String endpoint, String p256dh, String auth, String userAgent) {
+        jdbc.update("""
+                INSERT INTO team_push_subscriptions (id, super_admin_id, endpoint, p256dh, auth, user_agent)
+                VALUES (:id, :superAdminId, :endpoint, :p256dh, :auth, :userAgent)
+                ON CONFLICT (endpoint) DO UPDATE SET super_admin_id = EXCLUDED.super_admin_id,
+                    p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent
+                """, new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("superAdminId", superAdminId)
+                        .addValue("endpoint", endpoint)
+                        .addValue("p256dh", p256dh)
+                        .addValue("auth", auth)
+                        .addValue("userAgent", userAgent == null ? null : userAgent.substring(0, Math.min(300, userAgent.length()))));
+    }
+
+    @Transactional
+    public void unsubscribeTeam(UUID superAdminId, String endpoint) {
+        jdbc.update("DELETE FROM team_push_subscriptions WHERE super_admin_id = :superAdminId AND endpoint = :endpoint",
+                new MapSqlParameterSource().addValue("superAdminId", superAdminId).addValue("endpoint", endpoint));
+    }
+
+    /** Whether this device is one of this super admin's, so the switch on their screen shows the truth. */
+    @Transactional(readOnly = true)
+    public boolean teamDeviceOn(UUID superAdminId, String endpoint) {
+        Boolean on = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM team_push_subscriptions WHERE super_admin_id = :superAdminId AND endpoint = :endpoint)",
+                new MapSqlParameterSource().addValue("superAdminId", superAdminId).addValue("endpoint", endpoint), Boolean.class);
+        return Boolean.TRUE.equals(on);
+    }
+
+    /** Sends {@code message} to every team phone, once the current transaction commits. */
+    public void notifyTeam(PushMessage message) {
+        notifyTeam(null, message);
+    }
+
+    /** As {@link #notifyTeam(PushMessage)}, to one super admin's phones only when {@code superAdminId} is given. */
+    public void notifyTeam(UUID superAdminId, PushMessage message) {
+        List<PushSender.Device> devices = jdbc.query(
+                "SELECT id, endpoint, p256dh, auth FROM team_push_subscriptions"
+                        + " WHERE CAST(:superAdminId AS UUID) IS NULL OR super_admin_id = :superAdminId",
+                new MapSqlParameterSource("superAdminId", superAdminId),
+                (rs, row) -> new PushSender.Device(rs.getObject("id", UUID.class), rs.getString("endpoint"),
+                        rs.getString("p256dh"), rs.getString("auth"), true));
+        send(devices, message);
+    }
+
+    private void send(List<PushSender.Device> devices, PushMessage message) {
         if (devices.isEmpty()) {
             return;
         }

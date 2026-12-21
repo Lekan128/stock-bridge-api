@@ -112,7 +112,33 @@ public record UpdateProductRequest(
         UUID groupId,
         Boolean clearGroup,
         /** "Show on shared catalogue" (V120); absent leaves it. */
-        Boolean onCatalogue) {
+        Boolean onCatalogue,
+        /**
+         * V123 (SELL_IN_UNITS_PLAN.md): the units it is sold in, the whole list, the first what a sale opens in. Absent
+         * leaves them; empty is every unit again.
+         */
+        java.util.List<String> sellIn,
+        /**
+         * V123: a price typed for one of a unit other than {@code unitPriceUnit}'s, the whole map; absent leaves them,
+         * empty takes them all off (worked out from the main price again).
+         */
+        java.util.Map<String, @DecimalMin(value = "0", inclusive = true) BigDecimal> unitPrices) {
+
+    /** The shape before sell in (V123). */
+    public UpdateProductRequest(
+            String name, String sku, String description, BigDecimal unitPrice, Integer lowStockThreshold, Boolean active,
+            Boolean removeImage, String unitOfMeasure, String packagingUnit, BigDecimal packagingSize, UUID categoryId,
+            Boolean clearCategory, String barcode, String unitPriceUnit, Boolean clearUnitPrice,
+            java.util.List<com.procurepal_services.stock_bridge_api.product.unit.ProductMeasure> measures, String usedInUnit,
+            java.util.List<String> countIn, BigDecimal estimatedCost, Boolean clearEstimatedCost,
+            java.util.List<UUID> branchIds, Boolean allBranches,
+            java.util.List<CreateProductRequest.BranchPriceInput> branchPrices, UUID groupId, Boolean clearGroup,
+            Boolean onCatalogue) {
+        this(name, sku, description, unitPrice, lowStockThreshold, active, removeImage, unitOfMeasure, packagingUnit,
+                packagingSize, categoryId, clearCategory, barcode, unitPriceUnit, clearUnitPrice, measures, usedInUnit,
+                countIn, estimatedCost, clearEstimatedCost, branchIds, allBranches, branchPrices, groupId, clearGroup,
+                onCatalogue, null, null);
+    }
 
     /** The shape before Share products (V120). */
     public UpdateProductRequest(

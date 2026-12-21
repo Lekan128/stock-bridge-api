@@ -523,7 +523,7 @@ public class StockManagementService {
                 // A sale sent without an id is a sale of its own; one sent with it joins its basket.
                 .saleId(sale ? (request.saleId() != null ? request.saleId() : UUID.randomUUID()) : null)
                 .saleAmount(sale ? SaleFacts.saleAmount(request) : null)
-                .usualPriceAtTime(sale ? branchPriceService.usualAt(product, branchId) : null)
+                .usualPriceAtTime(sale ? branchPriceService.usualAt(product, branchId, entry.option()) : null)
                 .costAmount(cost.amount())
                 .costBasis(cost.basis())
                 .build());
@@ -2268,7 +2268,7 @@ public class StockManagementService {
                 .outReason(OutReason.SALE)
                 .saleId(request.saleId() != null ? request.saleId() : UUID.randomUUID())
                 .saleAmount(SaleFacts.saleAmount(request))
-                .usualPriceAtTime(branchPriceService.usualAt(product, branchId))
+                .usualPriceAtTime(branchPriceService.usualAt(product, branchId, entry.option()))
                 .costAmount(cost)
                 .costBasis(cost == null ? CostBasis.UNKNOWN : CostBasis.ESTIMATE)
                 .build());
