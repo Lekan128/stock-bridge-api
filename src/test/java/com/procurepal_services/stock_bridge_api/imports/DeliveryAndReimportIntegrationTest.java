@@ -20,6 +20,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +63,9 @@ class DeliveryAndReimportIntegrationTest {
 
     @Autowired
     private TestRestTemplate restTemplate;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     // ------------------------------------------------------------------ 2.1 / 2.2
 
@@ -125,6 +130,41 @@ class DeliveryAndReimportIntegrationTest {
         assertThat(get(tenant, rice.id()).quantityOnHand()).as("1 + 2.5 bags of 50").isEqualByComparingTo("175");
         assertThat(get(tenant, rice.id()).costPrice()).as("a blank price is the last one: N840 a kg").isEqualByComparingTo("840");
         assertThat(get(tenant, onion.id()).quantityOnHand()).isEqualByComparingTo("90");
+    }
+
+    /**
+     * A delivery received today goes in at the time it is recorded, so Stock movements shows it
+     * above that day's sales (owner, 2026-12-21: at noon it sat under the evening's sales and
+     * looked missing). One for an earlier day still goes in at that day's noon.
+     */
+    @Test
+    void aDeliveryReceivedTodayGoesInNowAndAnEarlierOneAtThatDaysNoon() {
+        TenantLoginResponse tenant = signup("Today Delivery Co");
+        ProductResponse rice = product(tenant, "Rice", "TT-RICE", "KG", null, null);
+        String today = LocalDate.now(java.time.ZoneId.of("Africa/Lagos")).toString();
+        String earlier = LocalDate.now(java.time.ZoneId.of("Africa/Lagos")).minusDays(3).toString();
+
+        OffsetDateTime before = OffsetDateTime.now().minusSeconds(5);
+        UUID todays = deliver(tenant, rice.id(), today);
+        UUID earliers = deliver(tenant, rice.id(), earlier);
+
+        OffsetDateTime todayAt = jdbcTemplate.queryForObject(
+                "SELECT occurred_at FROM stock_movements WHERE import_batch_id = ?", OffsetDateTime.class, todays);
+        OffsetDateTime earlierAt = jdbcTemplate.queryForObject(
+                "SELECT occurred_at FROM stock_movements WHERE import_batch_id = ?", OffsetDateTime.class, earliers);
+        assertThat(todayAt).as("today: when it was recorded").isAfter(before).isBefore(OffsetDateTime.now().plusSeconds(5));
+        assertThat(earlierAt.toInstant()).as("an earlier day: its noon")
+                .isEqualTo(LocalDate.parse(earlier).atTime(12, 0).atOffset(ZoneOffset.UTC).toInstant());
+    }
+
+    private UUID deliver(TenantLoginResponse tenant, UUID productId, String date) {
+        ResponseEntity<ImportSessionResponse> created = restTemplate.exchange("/api/imports/delivery", HttpMethod.POST,
+                new HttpEntity<>(new DeliveryRequest(date, null, null, null,
+                        List.of(new DeliveryRequest.Line(productId, "KG", BigDecimal.ONE, new BigDecimal("1000")))), json(tenant)),
+                ImportSessionResponse.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        commit(tenant, created.getBody().id());
+        return created.getBody().id();
     }
 
     @Test

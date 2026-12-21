@@ -1534,21 +1534,33 @@ public class StockInRowHandler implements ImportRowHandler {
     }
 
     /**
-     * {@code occurred_at} from {@code received_date}, at noon UTC.
+     * {@code occurred_at} from {@code received_date}: received today, the moment it is recorded;
+     * an earlier day, noon UTC.
      *
-     * <p>Noon rather than midnight so a date recorded from any Nigerian timezone offset still
-     * falls on the day the user typed, and so a whole file of same-day deliveries does not land
-     * on a timestamp that a reader would mistake for "unknown". Design 8.4: this is what FIFO
-     * orders by, with {@code created_at} as the stable tiebreak, so two lots on the same date
-     * still draw in the order they were written.
+     * <p>Today is now (owner, 2026-12-21): a delivery recorded at 22:51 sat at noon, under that
+     * evening's sales on Stock movements, and looked as if it had never gone in. It also really
+     * did arrive after those sales, so FIFO is righter for it. A date that is today in Lagos, or
+     * whose noon has not come yet, counts as today.
+     *
+     * <p>An earlier day stays at noon rather than midnight so a date recorded from any Nigerian
+     * timezone offset still falls on the day the user typed, and so a whole file of same-day
+     * deliveries does not land on a timestamp that a reader would mistake for "unknown". Design
+     * 8.4: this is what FIFO orders by, with {@code created_at} as the stable tiebreak, so two
+     * lots on the same date still draw in the order they were written.
      */
     private OffsetDateTime occurredAt(ImportRowState state) {
         String date = state.text(ImportFields.RECEIVED_DATE);
+        OffsetDateTime now = OffsetDateTime.now();
         if (date == null) {
-            return OffsetDateTime.now();
+            return now;
         }
-        return LocalDate.parse(date).atTime(12, 0).atOffset(ZoneOffset.UTC);
+        LocalDate day = LocalDate.parse(date);
+        OffsetDateTime noon = day.atTime(12, 0).atOffset(ZoneOffset.UTC);
+        return day.equals(LocalDate.now(LAGOS)) || noon.isAfter(now) ? now : noon;
     }
+
+    /** Whose "today" a delivery date is read in: the companies are Nigerian (as CashDayService). */
+    private static final java.time.ZoneId LAGOS = java.time.ZoneId.of("Africa/Lagos");
 
     private Map<String, CompanyVendor> createResolvedVendors(BatchContext ctx) {
         Map<String, CompanyVendor> created = new LinkedHashMap<>();
