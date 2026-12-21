@@ -50,7 +50,9 @@ public class DemoResetService {
             "setup_requests", "product_changes", "user_branches", "user_areas", "branches", "areas",
             "orders",
             // Try the demo's own bookkeeping (V110): never a row for the shared demo.
-            "visitor_demos", "demo_visits");
+            "visitor_demos", "demo_visits",
+            // Talk to us (V124): what someone wrote to the team is the team's record, whatever happens to the demo.
+            "contact_messages");
 
     /** In the order they are emptied - forced by the foreign keys, see {@link #wipe}. */
     static final List<String> WIPED = List.of(
