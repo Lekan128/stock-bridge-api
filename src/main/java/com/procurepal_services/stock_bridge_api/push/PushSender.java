@@ -30,8 +30,15 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 class PushSender {
 
-    /** One device, as stored. */
-    record Device(UUID id, String endpoint, String p256dh, String auth) {
+    /** One device, as stored: a company person's (push_subscriptions) or, with {@code team}, the team's own (V124). */
+    record Device(UUID id, String endpoint, String p256dh, String auth, boolean team) {
+        Device(UUID id, String endpoint, String p256dh, String auth) {
+            this(id, endpoint, p256dh, auth, false);
+        }
+
+        String table() {
+            return team ? "team_push_subscriptions" : "push_subscriptions";
+        }
     }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -71,10 +78,10 @@ class PushSender {
                 byte[] body = WebPushCrypto.encrypt(payload, device.p256dh(), device.auth());
                 int status = transport.send(device.endpoint(), headers, body);
                 if (status == 404 || status == 410) {
-                    jdbc.update("DELETE FROM push_subscriptions WHERE id = :id", new MapSqlParameterSource("id", device.id()));
+                    jdbc.update("DELETE FROM " + device.table() + " WHERE id = :id", new MapSqlParameterSource("id", device.id()));
                     log.info("Push subscription {} is gone ({}), removed", device.id(), status);
                 } else if (status >= 200 && status < 300) {
-                    jdbc.update("UPDATE push_subscriptions SET last_sent_at = now() WHERE id = :id",
+                    jdbc.update("UPDATE " + device.table() + " SET last_sent_at = now() WHERE id = :id",
                             new MapSqlParameterSource("id", device.id()));
                 } else {
                     log.warn("Push to subscription {} answered {}", device.id(), status);
