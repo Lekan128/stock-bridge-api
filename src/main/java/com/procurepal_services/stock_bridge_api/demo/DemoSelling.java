@@ -440,6 +440,29 @@ class DemoSelling {
     }
 
     /**
+     * What it costs to run (V126): a year's rent, last month's salaries and internet waiting to be added again, and a
+     * few of this month's, so Expenses opens with a profit worth reading.
+     */
+    void expenses(UUID clientId, UUID mainBranchId, LocalDate today, UUID ownerId) {
+        LocalDate lastMonth = today.withDayOfMonth(1).minusDays(2);
+        expense(clientId, null, "RENT", "2400000", today.minusMonths(4), "YEAR", "Shop rent", ownerId);
+        expense(clientId, null, "SALARIES", "620000", lastMonth, "MONTHLY", "Staff salaries", ownerId);
+        expense(clientId, mainBranchId, "INTERNET", "25000", lastMonth, "MONTHLY", "Internet", ownerId);
+        expense(clientId, mainBranchId, "POWER", "45000", today.minusDays(6), "ONCE", "Diesel", ownerId);
+        expense(clientId, mainBranchId, "REPAIRS", "18000", today.minusDays(3), "ONCE", "Freezer repair", ownerId);
+        expense(clientId, mainBranchId, "TRANSPORT", "7500", today.minusDays(1), "ONCE", "Market run", ownerId);
+    }
+
+    private void expense(UUID clientId, UUID branchId, String kind, String amount, LocalDate paidOn, String covers, String note, UUID by) {
+        jdbc.update("""
+                INSERT INTO expenses (id, client_id, branch_id, kind, amount, paid_on, covers, series_id, note, created_by)
+                VALUES (:id, :clientId, :branchId, :kind, :amount, :paidOn, :covers, :id, :note, :by)
+                """, new MapSqlParameterSource("id", UUID.randomUUID()).addValue("clientId", clientId).addValue("branchId", branchId)
+                .addValue("kind", kind).addValue("amount", new BigDecimal(amount)).addValue("paidOn", paidOn)
+                .addValue("covers", covers).addValue("note", note).addValue("by", by));
+    }
+
+    /**
      * The tables a prospect finds right now, one of each: Table 2 being made, with a "Don't send" on its Kitchen
      * ticket; Table 5 with the Kitchen's food ready to take; Table 7 all served; VIP served and half paid; and a
      * takeaway bill for a name, waiting in the Kitchen.

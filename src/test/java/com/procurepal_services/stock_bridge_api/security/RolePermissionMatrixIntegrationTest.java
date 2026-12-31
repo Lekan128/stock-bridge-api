@@ -170,6 +170,7 @@ class RolePermissionMatrixIntegrationTest {
                         "MANAGE_VENDORS",
                         "PLACE_ORDERS",
                         "RECEIVE_DELIVERIES",
+                        "RECORD_EXPENSES",
                         "STOCK_IN",
                         "STOCK_OUT",
                         "VIEW_ALL_BRANCHES",
@@ -189,6 +190,7 @@ class RolePermissionMatrixIntegrationTest {
                         "MANAGE_VENDORS",
                         "PLACE_ORDERS",
                         "RECEIVE_DELIVERIES",
+                        "RECORD_EXPENSES",
                         "STOCK_IN",
                         "STOCK_OUT",
                         "VIEW_ANALYTICS",
@@ -201,6 +203,7 @@ class RolePermissionMatrixIntegrationTest {
                         "BROWSE_MARKETPLACE",
                         "MANAGE_INVENTORY",
                         "RECEIVE_DELIVERIES",
+                        "RECORD_EXPENSES",
                         "STOCK_IN",
                         "STOCK_OUT",
                         "VIEW_ANALYTICS",
@@ -215,7 +218,7 @@ class RolePermissionMatrixIntegrationTest {
         // still changes nothing.
         assertThat(byRole.get("FINANCE_OFFICER"))
                 .containsExactly(
-                        "BROWSE_MARKETPLACE", "VIEW_ANALYTICS", "VIEW_ORDERS", "VIEW_PRODUCTS", "VIEW_VENDORS");
+                        "BROWSE_MARKETPLACE", "RECORD_EXPENSES", "VIEW_ANALYTICS", "VIEW_ORDERS", "VIEW_PRODUCTS", "VIEW_VENDORS");
         // The storekeeper signs for goods but never sees spend: RECEIVE_DELIVERIES
         // without VIEW_ORDERS or PLACE_ORDERS is the whole point of the split.
         assertThat(byRole.get("STOREKEEPER"))

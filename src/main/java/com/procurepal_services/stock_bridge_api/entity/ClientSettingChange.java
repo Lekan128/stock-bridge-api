@@ -42,6 +42,8 @@ public class ClientSettingChange {
     public static final String KEEPS_BILLS = "KEEPS_BILLS";
     /** "Only show products with a price" on Record a sale (V122). */
     public static final String TILL_ONLY_PRICED = "TILL_ONLY_PRICED";
+    /** The paper receipts print on (V125). */
+    public static final String RECEIPT_SIZE = "RECEIPT_SIZE";
     public static final String CASH_REOPEN_HOURS = "CASH_REOPEN_HOURS";
 
     /** SuperAdmin marking a company as the shared demo, or back (V86). Always SUPPORT, with the reason. */

@@ -392,6 +392,7 @@ public class DemoSeeder {
         progress.accept("Adding cancelled sales, the drawers' days and today's open tables");
         demoSelling.cancellations(clientId, mainPlaces, now.toLocalDate(), ownerId, staff.waiter());
         demoSelling.drawers(clientId, mainPlaces, now.toLocalDate(), now, staff.mainStore());
+        demoSelling.expenses(clientId, mainPlaces.branch(), now.toLocalDate(), ownerId);
         demoSelling.openTables(clientId, mainPlaces, selling, now, staff.waiter(), staff.chef());
         entityManager.flush();
 
