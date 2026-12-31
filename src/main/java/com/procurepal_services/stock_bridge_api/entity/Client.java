@@ -191,6 +191,11 @@ public class Client {
     @Builder.Default
     private boolean tillOnlyPriced = true;
 
+    /** The paper this company's receipts print on (V125): ROLL_58, ROLL_80 or A4. A device may choose its own. */
+    @Column(name = "receipt_size", nullable = false, length = 10)
+    @Builder.Default
+    private String receiptSize = "ROLL_80";
+
     /** Groups (V119, GADGET_SELLERS_PLAN.md §4): the same product in sizes or colours, kept together. Off until turned on. */
     @Column(name = "uses_groups", nullable = false)
     @Builder.Default

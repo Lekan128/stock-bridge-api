@@ -61,6 +61,7 @@ class ClientSignupIntegrationTest {
                         "VIEW_ORDERS",
                         "MANAGE_DELIVERY_ADDRESSES",
                         "RECEIVE_DELIVERIES",
+                        "RECORD_EXPENSES",
                         "VIEW_ALL_BRANCHES",
                         "MANAGE_MARKETPLACE",
                         "MANAGE_MARKETPLACE_ORDERS",

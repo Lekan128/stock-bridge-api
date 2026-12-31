@@ -71,6 +71,15 @@ public class SellingSettingsController {
         return sellingSettingsService.updateTillOnlyPriced(request.on(), principal.getUserId());
     }
 
+    /** The paper receipts print on (V125): the owner's choice for the company. */
+    @PutMapping("/receipt-size")
+    @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")
+    public SellingSettingsResponse updateReceiptSize(
+            @Valid @RequestBody com.procurepal_services.stock_bridge_api.selling.dto.ReceiptSizeRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return sellingSettingsService.updateReceiptSize(request.size(), principal.getUserId());
+    }
+
     /** "Count cash at open and close" (V97, selling till Step 13): the owner's switch. */
     @PutMapping("/counts-cash")
     @PreAuthorize("hasAuthority('MANAGE_COMPANY_PROFILE')")

@@ -288,6 +288,30 @@ public class SellingSettingsService {
         return responseFor(client);
     }
 
+    /** The owner choosing the paper receipts print on (V125). A device that chose its own keeps it. */
+    @Transactional
+    public SellingSettingsResponse updateReceiptSize(String size, UUID actingUserId) {
+        Client client = currentClient();
+        if (!client.getReceiptSize().equals(size)) {
+            User actor = userRepository.findById(actingUserId).orElse(null);
+            String old = client.getReceiptSize();
+            client.setReceiptSize(size);
+            clientRepository.save(client);
+            changeRepository.save(ClientSettingChange.builder()
+                    .clientId(client.getId())
+                    .setting(ClientSettingChange.RECEIPT_SIZE)
+                    .oldValue(old)
+                    .newValue(size)
+                    .source(SettingChangeSource.OWNER)
+                    .changedBy(actingUserId)
+                    .changedByKind(ChangedByKind.TENANT_USER)
+                    .changedByUsername(actor == null ? "unknown" : actor.getUsername())
+                    .changedAt(OffsetDateTime.now())
+                    .build());
+        }
+        return responseFor(client);
+    }
+
     /** The owner choosing how long after a close a drawer can be opened again (V98): 1 to 24 hours. */
     @Transactional
     public SellingSettingsResponse updateCashReopenHours(int hours, UUID actingUserId) {
@@ -441,7 +465,8 @@ public class SellingSettingsService {
                 keepsBills == null ? null : changedByName(keepsBills),
                 client.isTillOnlyPriced(),
                 onlyPriced == null ? null : onlyPriced.getChangedAt(),
-                onlyPriced == null ? null : changedByName(onlyPriced));
+                onlyPriced == null ? null : changedByName(onlyPriced),
+                client.getReceiptSize());
     }
 
     // ---------------------------------------------------------------- old prices (section 4.6.3)

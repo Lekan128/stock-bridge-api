@@ -310,6 +310,8 @@ class VendorFoundationIntegrationTest {
                         // rather than by this grant.
                         "MANAGE_MARKETPLACE_ORDERS",
                         "MANAGE_PRODUCTS",
+                        // V126 gave it to every role holding VIEW_ANALYTICS.
+                        "RECORD_EXPENSES",
                         // V53 gave it to every role holding STOCK_OUT. A seller can't add a
                         // second branch in v1, so it has nowhere to send to yet.
                         "SEND_STOCK",
