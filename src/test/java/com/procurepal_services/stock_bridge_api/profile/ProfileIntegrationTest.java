@@ -78,6 +78,7 @@ class ProfileIntegrationTest {
                         "MANAGE_VENDORS",
                         "PLACE_ORDERS",
                         "RECEIVE_DELIVERIES",
+                        "RECORD_EXPENSES",
                         "STOCK_IN",
                         "STOCK_OUT",
                         "VIEW_ALL_BRANCHES",

@@ -49,5 +49,7 @@ public record SellingSettingsResponse(
         /** V122: "Only show products with a price" - Record a sale leaves out a product with no selling price. */
         boolean tillOnlyPriced,
         OffsetDateTime tillOnlyPricedChangedAt,
-        String tillOnlyPricedChangedByName) {
+        String tillOnlyPricedChangedByName,
+        /** V125: the paper receipts print on - ROLL_58, ROLL_80 or A4. */
+        String receiptSize) {
 }
