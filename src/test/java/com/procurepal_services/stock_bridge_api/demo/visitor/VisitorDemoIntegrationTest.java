@@ -64,6 +64,9 @@ class VisitorDemoIntegrationTest {
     private VisitorDemoService service;
 
     @Autowired
+    private com.procurepal_services.stock_bridge_api.expense.ExpenseService expenseService;
+
+    @Autowired
     private javax.sql.DataSource dataSource;
 
     @Autowired
@@ -462,6 +465,7 @@ class VisitorDemoIntegrationTest {
         assertThat(count("SELECT count(*) FROM products WHERE client_id = " + id)).isEqualTo(DemoShopCatalogSize.ITEMS);
         assertThat(count("SELECT count(*) FROM sales WHERE client_id = " + id)).isGreaterThan(300);
         assertThat(count("SELECT count(*) FROM stock_transfers WHERE client_id = " + id)).isGreaterThan(15);
+        assertAProfitWorthReading(demo);
         // One transfer still on the road to Yaba, three purchase orders, the shop floor's request.
         assertThat(count("SELECT count(*) FROM stock_transfers WHERE client_id = " + id + " AND received_at IS NULL"))
                 .isEqualTo(1);
@@ -646,6 +650,7 @@ class VisitorDemoIntegrationTest {
         assertThat(count("SELECT extract(epoch FROM ready_at - created_at)::bigint FROM visitor_demos WHERE client_id = '"
                 + demo + "'")).isGreaterThan(10);
         assertThat(count("SELECT count(*) FROM stock_movements WHERE client_id = '" + demo + "'")).isGreaterThan(1000);
+        assertAProfitWorthReading(demo);
         assertThat(count("SELECT count(*) FROM users WHERE client_id = '" + demo + "'")).isGreaterThan(4);
         // Shared sample pictures, never a copy in the demo's own folder.
         assertThat(count("SELECT count(*) FROM products WHERE client_id = '" + demo + "' AND image_url LIKE '%/demo/visitors/%'"))
@@ -664,6 +669,37 @@ class VisitorDemoIntegrationTest {
         restTemplate.exchange("/api/demo/end", HttpMethod.POST, new HttpEntity<>(null, bearer(accessToken(in))), Map.class);
         service.tick();
         assertNothingLeft(demo, people);
+    }
+
+    /**
+     * The figures a prospect reads make sense (owner, 2027-01-02: the restaurant cooked every day, sold almost nothing and
+     * showed a loss): each of the last two whole months, and each branch, sells more than it costs, by a believable margin,
+     * with running costs in every month.
+     */
+    private void assertAProfitWorthReading(UUID demo) {
+        UUID owner = jdbc.queryForObject("SELECT id FROM users WHERE client_id = ? ORDER BY created_at LIMIT 1", UUID.class, demo);
+        List<UUID> places = new java.util.ArrayList<>(jdbc.queryForList("SELECT id FROM branches WHERE client_id = ? ORDER BY name", UUID.class, demo));
+        places.addFirst(null);
+        java.time.ZoneId lagos = java.time.ZoneId.of("Africa/Lagos");
+        com.procurepal_services.stock_bridge_api.tenant.TenantContext.set(demo);
+        try {
+            for (int back = 2; back >= 1; back--) {
+                java.time.LocalDate first = java.time.LocalDate.now(lagos).withDayOfMonth(1).minusMonths(back);
+                java.time.LocalDate next = first.plusMonths(1);
+                for (UUID place : places) {
+                    var report = expenseService.report(demo, owner, true, new com.procurepal_services.stock_bridge_api.expense.ExpenseService.Days(
+                            first.atStartOfDay(lagos).toOffsetDateTime(), next.atStartOfDay(lagos).toOffsetDateTime(), first, next.minusDays(1)), place);
+                    org.slf4j.LoggerFactory.getLogger(getClass()).info("DEMO PROFIT {} {}: {}", first, place, report.profit());
+                    assertThat(report.profit().margin()).as("%s at %s: %s", first, place, report.profit())
+                            .isBetween(new java.math.BigDecimal("0.03"), new java.math.BigDecimal("0.45"));
+                    assertThat(report.total()).as("running costs in %s at %s", first, place).isPositive();
+                }
+            }
+        } finally {
+            com.procurepal_services.stock_bridge_api.tenant.TenantContext.clear();
+        }
+        assertThat(count("SELECT count(*) FROM branch_stock WHERE client_id = '" + demo + "' AND quantity_on_hand < 0")).isZero();
+        assertThat(count("SELECT count(*) FROM area_stock WHERE client_id = '" + demo + "' AND quantity_on_hand < 0")).isZero();
     }
 
     private void assertNothingLeft(UUID clientId, List<UUID> people) {

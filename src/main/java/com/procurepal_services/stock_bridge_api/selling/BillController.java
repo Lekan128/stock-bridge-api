@@ -94,8 +94,9 @@ public class BillController {
     @GetMapping("/api/bills")
     @PreAuthorize("hasAuthority('STOCK_OUT')")
     public List<BillService.BillSummary> openBills(
-            @RequestParam UUID branchId, @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
-        return billService.open(principal.getClientId(), principal.getUserId(), branchId);
+            @RequestParam UUID branchId, @RequestParam(defaultValue = "false") boolean toServe,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return billService.open(principal.getClientId(), principal.getUserId(), branchId, toServe);
     }
 
     @GetMapping("/api/bills/served-from")

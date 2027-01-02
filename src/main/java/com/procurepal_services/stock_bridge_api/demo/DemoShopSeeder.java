@@ -114,6 +114,7 @@ public class DemoShopSeeder {
     private final RoleManagementService roleManagementService;
     private final StockRequestService stockRequestService;
     private final DemoSeeder demoSeeder;
+    private final DemoSelling demoSelling;
     private final NamedParameterJdbcTemplate jdbc;
 
     @PersistenceContext
@@ -332,6 +333,7 @@ public class DemoShopSeeder {
         entityManager.flush();
         demoSeeder.backdate(clientId, start);
         entityManager.flush();
+        demoSelling.expenses(clientId, surulere.branch, yaba.branch, now.toLocalDate(), ownerId, DemoSelling.SHOP_COSTS);
 
         long movements = jdbc.queryForObject(
                 "SELECT count(*) FROM stock_movements WHERE client_id = :clientId", params(clientId), Long.class);

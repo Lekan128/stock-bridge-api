@@ -23,6 +23,7 @@ public class AnalyticsController {
 
     private final AnalyticsService analyticsService;
     private final BranchTableService branchTableService;
+    private final StockUseReportService stockUseReportService;
     private final BranchDigestService branchDigestService;
     private final com.procurepal_services.stock_bridge_api.branch.BranchAccessService branchAccessService;
     private final com.procurepal_services.stock_bridge_api.branch.AreaAccessService areaAccessService;
@@ -67,6 +68,20 @@ public class AnalyticsController {
             @org.springframework.security.core.annotation.AuthenticationPrincipal
                     com.procurepal_services.stock_bridge_api.security.AuthenticatedUserPrincipal principal) {
         return java.util.Map.of("enabled", branchDigestService.isOn(principal.getUserId()));
+    }
+
+    /** What came in and what was used, at cost: the dashboard of a company that doesn't record sales. */
+    @GetMapping("/stock-use")
+    public StockUseReportService.Report stockUse(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
+            @RequestParam(required = false) java.util.UUID branchId,
+            @RequestParam(required = false) java.util.List<java.util.UUID> areaIds,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+                    com.procurepal_services.stock_bridge_api.security.AuthenticatedUserPrincipal principal) {
+        java.util.List<java.util.UUID> branches = branchAccessService.reportScope(principal.getUserId(), branchId);
+        return stockUseReportService.report(principal.getClientId(), from, to, branches,
+                areaAccessService.scope(principal.getUserId(), branches, areaIds));
     }
 
     @GetMapping("/movements-over-time")

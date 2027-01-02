@@ -47,7 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SalesReportService {
 
     /** "branch": one row per branch (V51, MULTI_BRANCH_UX_PLAN.md section 4.3's "Branch breakdown"). */
-    public static final List<String> GROUPINGS = List.of("sale", "product", "day", "user", "category", "branch");
+    public static final List<String> GROUPINGS = List.of("sale", "product", "hour", "day", "user", "category", "branch");
     static final int MAX_ROWS = 1000;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -546,6 +546,13 @@ public class SalesReportService {
                     """ + AGGREGATES + """
 
                     FROM lines GROUP BY (occurred_at AT TIME ZONE 'Africa/Lagos')::date ORDER BY 1""";
+            // The dashboard's chart of a day: "2026-12-31T13" is 1pm to 2pm in Lagos.
+            case "hour" -> cte + """
+                    SELECT to_char(occurred_at AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD"T"HH24') AS key, NULL AS label, NULL AS unit,
+                           NULL::timestamptz AS occurred_at,
+                    """ + AGGREGATES + """
+
+                    FROM lines GROUP BY 1 ORDER BY 1""";
             case "user" -> cte + """
                     SELECT l.created_by::text AS key,
                            COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.username) AS label,
@@ -589,7 +596,7 @@ public class SalesReportService {
     private static SalesReportRow row(String grouping, ResultSet rs, boolean namesBranches, boolean wholeSales) throws SQLException {
         String key = rs.getString("key");
         String label = rs.getString("label");
-        if ("day".equals(grouping)) {
+        if ("day".equals(grouping) || "hour".equals(grouping)) {
             label = key;
         }
         Timestamp occurred = rs.getTimestamp("occurred_at");

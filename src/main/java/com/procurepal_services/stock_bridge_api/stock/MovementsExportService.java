@@ -42,16 +42,20 @@ public class MovementsExportService {
     private final BranchRepository branchRepository;
     private final com.procurepal_services.stock_bridge_api.currency.CompanyCurrency companyCurrency;
 
-    public byte[] export(UUID clientId, List<StockMovementResponse> movements, boolean truncated, boolean multiBranch) {
+    public byte[] export(UUID clientId, List<StockMovementResponse> movements, boolean truncated, boolean multiBranch,
+            boolean withMoney) {
         Map<UUID, String> branchNames = multiBranch
                 ? branchRepository.findAllByClientId(clientId).stream().collect(Collectors.toMap(Branch::getId, Branch::getName))
                 : Map.of();
         List<String> headers = new ArrayList<>(List.of("When", "Product", "SKU", "Type", "Quantity", "Unit", "Reason"));
         if (multiBranch) headers.add("Branch");
         String currency = companyCurrency.of(clientId);
-        headers.addAll(List.of("Supplier",
-                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Unit price", currency),
-                com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Value", currency), "Recorded by", "Note"));
+        headers.add("Supplier");
+        if (withMoney) {
+            headers.add(com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Unit price", currency));
+            headers.add(com.procurepal_services.stock_bridge_api.currency.Currencies.heading("Value", currency));
+        }
+        headers.addAll(List.of("Recorded by", "Note"));
         Map<String, Integer> widths = new LinkedHashMap<>();
         headers.forEach(header -> widths.put(header, switch (header) {
             case "Product", "Note" -> 32;
@@ -75,8 +79,10 @@ public class MovementsExportService {
                 row.createCell(col++).setCellValue(movement.outReason() == null ? "" : movement.outReason().name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT));
                 if (multiBranch) row.createCell(col++).setCellValue(branchNames.getOrDefault(movement.branchId(), ""));
                 row.createCell(col++).setCellValue(text(movement.companyVendorName()));
-                moneyCell(row, col++, movement.unitPriceAtTime(), money);
-                moneyCell(row, col++, movement.lineValue(), money);
+                if (withMoney) {
+                    moneyCell(row, col++, movement.unitPriceAtTime(), money);
+                    moneyCell(row, col++, movement.lineValue(), money);
+                }
                 row.createCell(col++).setCellValue(text(movement.createdByName()));
                 row.createCell(col).setCellValue(text(movement.note()));
             }

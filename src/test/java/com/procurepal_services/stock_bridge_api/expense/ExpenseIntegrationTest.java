@@ -200,6 +200,72 @@ class ExpenseIntegrationTest {
     }
 
     @Test
+    void theLastSixMonthsAddUpTheSameWayAndThisMonthsIsThisMonthsTotal() {
+        Person owner = shop(true);
+        LocalDate first = TODAY.withDayOfMonth(1);
+        add(owner, "1200000", "RENT", "YEAR", first.minusMonths(2), null);
+        add(owner, "5000", "POWER", "ONCE", first.minusDays(1), null);
+        add(owner, "700", "TRANSPORT", "ONCE", TODAY, null);
+        Person clerk = staff(owner, "RECORD_EXPENSES", "VIEW_PRODUCTS");
+        add(clerk, "300", "TRANSPORT", "ONCE", TODAY, null);
+
+        Map report = report(owner, first, TODAY);
+        List<Map> months = (List<Map>) report.get("months");
+        assertThat(months).hasSize(6);
+        assertThat(months.get(5).get("month")).isEqualTo(java.time.YearMonth.from(TODAY).toString());
+        assertMoney(months.get(5).get("amount"), String.valueOf(report.get("total")));
+        assertMoney(months.get(4).get("amount"), "105000");
+        assertMoney(months.get(3).get("amount"), "100000");
+        assertMoney(months.get(2).get("amount"), "0");
+        // Someone who doesn't see profit: only the ones they added, here too.
+        List<Map> theirs = (List<Map>) report(clerk, first, TODAY).get("months");
+        assertMoney(theirs.get(5).get("amount"), "300");
+        assertMoney(theirs.get(4).get("amount"), "0");
+    }
+
+    @Test
+    void aCompanyThatRecordsNoSalesSeesWhatCameInAndWhatWasUsedAtCost() {
+        Person owner = shop(false);
+        UUID gloves = product(owner, "Gloves", "0");
+        UUID soap = product(owner, "Soap", "0");
+        stockIn(owner, gloves, 20, "100");
+        stockIn(owner, soap, 10, "50");
+        stockOut(owner, gloves, 6, "USED", null);
+        stockOut(owner, soap, 2, "DAMAGED", null);
+        stockOut(owner, soap, 3, "RETURNED_TO_SUPPLIER", null);
+
+        String path = path(TODAY, TODAY).replace("/api/expenses", "/api/analytics/stock-use");
+        Map report = call(owner, HttpMethod.GET, path, null, Map.class).getBody();
+        assertMoney(report.get("cameIn"), "2500");
+        assertMoney(report.get("used"), "700");
+        List<Map> most = (List<Map>) report.get("mostUsed");
+        assertThat(most).extracting(row -> row.get("name")).containsExactly("Gloves", "Soap");
+        assertMoney(most.get(0).get("cost"), "600");
+        assertThat((List) report.get("days")).hasSize(1);
+
+        // Money is only for those who see the company's figures.
+        Person storekeeper = staff(owner, "STOCK_IN", "STOCK_OUT", "VIEW_PRODUCTS", "MANAGE_INVENTORY", "RECORD_EXPENSES");
+        assertThat(call(storekeeper, HttpMethod.GET, path, null, String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(storekeeper, HttpMethod.GET, "/api/analytics/sales?groupBy=hour", null, String.class).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        Map stranger = call(shop(false), HttpMethod.GET, path, null, Map.class).getBody();
+        assertMoney(stranger.get("used"), "0");
+    }
+
+    @Test
+    void salesByTheHourAddUpToTheDay() {
+        Person owner = shop(true);
+        UUID rice = product(owner, "Rice", "200");
+        stockIn(owner, rice, 20, "100");
+        stockOut(owner, rice, 5, "SALE", "200");
+        Map hours = call(owner, HttpMethod.GET, "/api/analytics/sales?groupBy=hour", null, Map.class).getBody();
+        List<Map> rows = (List<Map>) hours.get("rows");
+        assertThat(rows).hasSize(1);
+        assertThat((String) rows.get(0).get("key")).matches(TODAY + "T\\d{2}");
+        assertMoney(((Map) rows.get(0).get("totals")).get("salesAmount"), "1000");
+    }
+
+    @Test
     void theOwnerChoosesTheReceiptPaper() {
         Person owner = shop(true);
         assertThat(call(owner, HttpMethod.GET, "/api/company/selling", null, Map.class).getBody()).containsEntry("receiptSize", "ROLL_80");

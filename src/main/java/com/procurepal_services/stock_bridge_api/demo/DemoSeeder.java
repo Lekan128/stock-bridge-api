@@ -90,7 +90,8 @@ public class DemoSeeder {
     /** The second branch is smaller: this share of the main branch's trade. */
     private static final BigDecimal SECOND_BRANCH_SHARE = new BigDecimal("0.6");
 
-    /** Kept in the main kitchen and counted every other evening; everything else is used as it is issued. */
+    /** Kept in each kitchen - the plates sold take from it - and counted: every other evening at the main one, twice a week at
+     * the second. Everything else is used as it is issued. */
     private static final Set<String> KEPT_IN_KITCHEN =
             Set.of("rice", "veg-oil", "palm-oil", "seasoning", "salt", "curry", "thyme", "crayfish", "egusi");
 
@@ -160,6 +161,8 @@ public class DemoSeeder {
         List<UUID> accounts = List.of();
         /** Who records this branch's day-to-day stock: its storekeeper. */
         UUID recorder;
+        /** What the kitchen had of each thing it keeps when last counted, plus what it took since. */
+        final Map<String, BigDecimal> atLastCount = new HashMap<>();
         final Set<String> lowAtEnd;
 
         BranchPlan(UUID id, String name, BigDecimal share, Set<String> lowAtEnd) {
@@ -304,7 +307,7 @@ public class DemoSeeder {
 
             for (BranchPlan branch : branches) {
                 // The morning issue to the kitchen: today's fresh things and dry goods, used as they are issued;
-                // on Mondays the main kitchen also takes its week of rice, oil and seasoning to keep.
+                // on Mondays a kitchen also takes its week of rice, oil and seasoning to keep.
                 OffsetDateTime issueAt = at(date, 9, 30, now);
                 if (issueAt != null) {
                     issueToKitchen(branch, date, busy, products, stock, owed, random, issueAt, ownerId);
@@ -316,6 +319,13 @@ public class DemoSeeder {
                     if (at != null) {
                         reportSpoilt(branch, products, stock, random, at, ownerId);
                     }
+                }
+
+                // The plates that food went into: the day's takeaway orders, as one sale after lunch. Without them the
+                // kitchens cooked every day and sold almost nothing, and the demo showed a loss (owner, 2027-01-02).
+                OffsetDateTime takeawayAt = at(date, 13, 30, now);
+                if (takeawayAt != null) {
+                    sellTakeaway(branch, selling, day, busy, stock, takeawayAt);
                 }
 
                 // The last two weeks: lunch and dinner at the main branch's tables (selling till Stage C).
@@ -330,11 +340,14 @@ public class DemoSeeder {
                     sellAtBar(branch, day, busy, products, stock, random, closeAt, ownerId);
                 }
 
-                // The main kitchen counts what it keeps every other evening; what's gone is what was used.
-                if (branch.main() && day % 2 == 1) {
+                // A kitchen counts what it keeps; what's gone beyond the plates sold is what was used.
+                boolean countsToday = branch.main() ? day % 2 == 1
+                        : date.getDayOfWeek() == DayOfWeek.WEDNESDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY;
+                if (countsToday) {
                     OffsetDateTime at = at(date, 22, 30, now);
                     if (at != null) {
-                        countKitchen(branch, products, stock, random, at, staff.chef());
+                        countKitchen(branch, products, stock, random, at, branch.main() ? staff.chef() : branch.recorder,
+                                branch.main() ? 2 : 3.5);
                     }
                 }
 
@@ -392,7 +405,7 @@ public class DemoSeeder {
         progress.accept("Adding cancelled sales, the drawers' days and today's open tables");
         demoSelling.cancellations(clientId, mainPlaces, now.toLocalDate(), ownerId, staff.waiter());
         demoSelling.drawers(clientId, mainPlaces, now.toLocalDate(), now, staff.mainStore());
-        demoSelling.expenses(clientId, mainPlaces.branch(), now.toLocalDate(), ownerId);
+        demoSelling.expenses(clientId, main.id, second.id, now.toLocalDate(), ownerId, DemoSelling.RESTAURANT_COSTS);
         demoSelling.openTables(clientId, mainPlaces, selling, now, staff.waiter(), staff.chef());
         entityManager.flush();
 
@@ -568,7 +581,7 @@ public class DemoSeeder {
             if (item.home() == Home.BAR) {
                 continue;
             }
-            boolean kept = branch.main() && KEPT_IN_KITCHEN.contains(item.key());
+            boolean kept = KEPT_IN_KITCHEN.contains(item.key());
             UUID from = branch.areaFor(item.home());
             String fromKey = key(branch.id, from, item.key());
             BigDecimal available = stock.getOrDefault(fromKey, BigDecimal.ZERO);
@@ -578,7 +591,10 @@ public class DemoSeeder {
                 if (!monday && stock.getOrDefault(key(branch.id, branch.kitchen, item.key()), BigDecimal.ZERO).signum() > 0) {
                     continue;
                 }
-                wanted = item.dailyUse().multiply(BigDecimal.valueOf(7));
+                // Topped up to a week's worth.
+                wanted = item.dailyUse().multiply(branch.share).multiply(BigDecimal.valueOf(7))
+                        .subtract(stock.getOrDefault(key(branch.id, branch.kitchen, item.key()), BigDecimal.ZERO))
+                        .setScale(0, RoundingMode.CEILING);
             } else {
                 double use = item.dailyUse().multiply(branch.share).doubleValue() * busy * (0.85 + random.nextDouble() * 0.3);
                 BigDecimal due = owed.getOrDefault(key(branch.id, null, item.key()), BigDecimal.ZERO)
@@ -599,6 +615,7 @@ public class DemoSeeder {
             stock.merge(fromKey, quantity.negate(), BigDecimal::add);
             if (kept) {
                 stock.merge(key(branch.id, branch.kitchen, item.key()), quantity, BigDecimal::add);
+                branch.atLastCount.merge(item.key(), quantity, BigDecimal::add);
             }
         }
         for (Map.Entry<UUID, List<AreaMoveRequest.Line>> move : byArea.entrySet()) {
@@ -610,7 +627,7 @@ public class DemoSeeder {
     }
 
     private void countKitchen(BranchPlan branch, Map<String, UUID> products, Map<String, BigDecimal> stock,
-            Random random, OffsetDateTime at, UUID chefId) {
+            Random random, OffsetDateTime at, UUID chefId, double days) {
         for (Item item : DemoCatalog.ITEMS) {
             if (!KEPT_IN_KITCHEN.contains(item.key())) {
                 continue;
@@ -620,12 +637,54 @@ public class DemoSeeder {
             if (have.signum() <= 0) {
                 continue;
             }
-            BigDecimal used = item.dailyUse().multiply(BigDecimal.valueOf(2 * (0.85 + random.nextDouble() * 0.3)));
+            // What the kitchen got through since the last count, less what the plates sold already took; always a little,
+            // as a real kitchen uses slightly more than its recipes say.
+            BigDecimal through = item.dailyUse().multiply(branch.share).multiply(BigDecimal.valueOf(days * (0.85 + random.nextDouble() * 0.3)));
+            BigDecimal sold = branch.atLastCount.getOrDefault(item.key(), have).subtract(have);
+            BigDecimal used = through.subtract(sold).max(through.multiply(new BigDecimal("0.05")));
             BigDecimal counted = roundHalf(have.subtract(used).max(BigDecimal.ZERO));
             stockManagementService.count(products.get(item.key()),
                     new StockCountRequest(counted, at, null, branch.id, branch.kitchen), chefId);
             written();
             stock.put(key, counted);
+            branch.atLastCount.put(item.key(), counted);
+        }
+    }
+
+    /** Two dishes a day, each every other day with two days' plates, so a fill makes half the rows for the same trade. */
+    private void sellTakeaway(BranchPlan branch, DemoSelling.Setup selling, int day, double busy, Map<String, BigDecimal> stock,
+            OffsetDateTime at) {
+        UUID saleId = UUID.randomUUID();
+        // Ordered ahead, so paid by transfer or card: the Kitchen has no drawer.
+        boolean byCard = Math.floorMod(saleId.hashCode(), 10) < 3;
+        com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod method = byCard
+                ? com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod.CARD
+                : com.procurepal_services.stock_bridge_api.selling.SalePaymentMethod.TRANSFER;
+        UUID account = byCard || branch.accounts.isEmpty() ? null
+                : branch.accounts.get(Math.floorMod(saleId.hashCode() / 10, branch.accounts.size()));
+        for (DemoSelling.Takeaway order : DemoSelling.TAKEAWAY) {
+            if (order.evenDays() != (day % 2 == 0)) {
+                continue;
+            }
+            DemoSelling.Dish dish = DemoSelling.dish(order.dish());
+            long plates = Math.round(order.plates() * 2 * busy * branch.share.doubleValue());
+            // Never more plates than the kitchen has the makings of.
+            for (DemoSelling.Ingredient ingredient : dish.recipe()) {
+                BigDecimal have = stock.getOrDefault(key(branch.id, branch.kitchen, ingredient.item()), BigDecimal.ZERO);
+                plates = Math.min(plates, have.divide(new BigDecimal(ingredient.perOne()), 0, RoundingMode.FLOOR).longValue());
+            }
+            if (plates <= 0) {
+                continue;
+            }
+            BigDecimal quantity = BigDecimal.valueOf(plates);
+            stockManagementService.stockOut(selling.menu().get(dish.key()), new StockOutRequest(
+                    quantity, new BigDecimal(dish.price()), "Takeaway orders", "PIECE", null, at, null, OutReason.SALE, saleId,
+                    null, branch.id, branch.kitchen, method, account), branch.recorder);
+            written();
+            for (DemoSelling.Ingredient ingredient : dish.recipe()) {
+                stock.merge(key(branch.id, branch.kitchen, ingredient.item()),
+                        quantity.multiply(new BigDecimal(ingredient.perOne())).negate(), BigDecimal::add);
+            }
         }
     }
 

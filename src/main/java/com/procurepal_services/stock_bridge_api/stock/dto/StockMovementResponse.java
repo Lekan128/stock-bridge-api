@@ -98,6 +98,15 @@ public record StockMovementResponse(
         // and the list says "Used at Kitchen · count". Absent on everything else.
         Boolean count) {
 
+    /** For someone who may not see figures (no VIEW_ANALYTICS): what moved, without what it went for or cost. */
+    public StockMovementResponse withoutMoney() {
+        return new StockMovementResponse(id, productId, productName, productSku, unitOfMeasure, movementType, quantity,
+                null, note, createdByUserId, createdByName, companyVendorId, companyVendorName, packagingUnit, packagingSize,
+                enteredUnit, enteredQuantity, null, null, occurredAt, createdAt, outReason, saleId, null, null, null,
+                reversesMovementId, correctsMovementId, branchId, areaId, usedAreaId, toAreaId, moveId, areaName, toAreaName,
+                count);
+    }
+
     public static StockMovementResponse from(StockMovement movement) {
         return new StockMovementResponse(
                 movement.getId(),
