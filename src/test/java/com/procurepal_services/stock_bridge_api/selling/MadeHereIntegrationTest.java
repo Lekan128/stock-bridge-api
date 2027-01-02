@@ -296,6 +296,9 @@ class MadeHereIntegrationTest {
                 .getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(kitchenHas(rice.id(), kitchen)).isEqualByComparingTo("100");
         assertThat(kitchenHas(chicken.id(), kitchen)).isEqualByComparingTo("2");
+        // So nothing was used: Stock movements' "Stock out value" says so too (owner, 2027-01-02).
+        Map<String, Object> summary = get(shop, "/api/stock/movements/summary", Map.class).getBody();
+        assertThat(new java.math.BigDecimal(summary.get("otherOutCost").toString())).isEqualByComparingTo("0");
 
         // A second branch with no Kitchen: the plate can't be saved for it until its area there is chosen.
         String ikeja = (String) send(shop, HttpMethod.POST, "/api/branches", Map.of("name", "Ikeja"), Map.class).getBody().get("id");
@@ -368,6 +371,66 @@ class MadeHereIntegrationTest {
         // Cancelled: the Kitchen is told not to make it.
         send(shop, HttpMethod.POST, "/api/sales/" + saleId + "/cancel", Map.of("reason", "WRONG_ITEM"), String.class);
         assertThat(get(shop, "/api/tickets?areaId=" + kitchen, String.class).getBody()).contains("\"changed\":true");
+    }
+
+    /**
+     * Paying doesn't serve (owner, 2027-01-02): a bill paid first stays listed, PAID, until its food is served; a day
+     * after paying it is let go. And a ticket stays on Tickets while its bill is open, however old it is.
+     */
+    @Test
+    void aBillPaidFirstStaysUntilItIsServedAndAnOldTicketShowsWhileItsBillIsOpen() {
+        Shop shop = shop("Paid First Shop");
+        sellingOn(shop);
+        String main = (String) ((java.util.List<Map<String, Object>>) get(shop, "/api/branches", Map.class).getBody().get("branches"))
+                .get(0).get("id");
+        java.util.List<Map<String, Object>> areas = send(shop, HttpMethod.POST, "/api/branches/" + main + "/areas",
+                Map.of("areas", java.util.List.of(Map.of("name", "Kitchen", "keepsStock", true), Map.of("name", "Bar", "keepsStock", true))),
+                java.util.List.class).getBody();
+        String kitchen = areas.stream().filter(a -> "Kitchen".equals(a.get("name"))).findFirst().orElseThrow().get("id").toString();
+        send(shop, HttpMethod.PUT, "/api/branches/" + main + "/tickets", Map.of("on", true), Map.class);
+        ProductResponse mango = productWith(shop, new java.util.HashMap<>(Map.of("name", "Mango", "sku", "MG-" + UUID.randomUUID().toString().substring(0, 6),
+                "unitOfMeasure", "PIECE", "unitPrice", 500, "branchIds", java.util.List.of(main))));
+        send(shop, HttpMethod.POST, "/api/products/" + mango.id() + "/stock/stock-in",
+                Map.of("quantity", 20, "unitPrice", 200, "branchId", main, "areaId", kitchen), String.class);
+        String room = billWithAMango(shop, main, kitchen, mango.id(), "Room 5");
+        String listed = "/api/bills?branchId=" + main + "&toServe=true";
+
+        // Sent 25 days ago, never ready: the bill is open, so the Kitchen still sees it, and it counts as waiting.
+        jdbcTemplate.update("UPDATE tickets SET created_at = now() - interval '25 days' WHERE bill_id = ?", UUID.fromString(room));
+        assertThat(get(shop, "/api/tickets?areaId=" + kitchen, String.class).getBody()).contains("Room 5").contains("Mango");
+
+        // Paid: still there, as paid, for the waiter and for the Kitchen; an app from before this isn't sent it.
+        assertThat(send(shop, HttpMethod.POST, "/api/bills/" + room + "/pay", Map.of("method", "CASH"), String.class)
+                .getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(get(shop, listed, String.class).getBody()).contains("Room 5").contains("\"status\":\"PAID\"");
+        assertThat(get(shop, "/api/bills?branchId=" + main, String.class).getBody()).doesNotContain("Room 5");
+        assertThat(get(shop, "/api/tickets?areaId=" + kitchen, String.class).getBody()).contains("Room 5");
+
+        // The same guest orders again: a new bill, beside the paid one.
+        String again = billWithAMango(shop, main, kitchen, mango.id(), "Room 5");
+        assertThat(again).isNotEqualTo(room);
+
+        // Served: it leaves the list.
+        String ticket = jdbcTemplate.queryForObject("SELECT id::text FROM tickets WHERE bill_id = ?", String.class, UUID.fromString(room));
+        assertThat(send(shop, HttpMethod.PUT, "/api/tickets/" + ticket + "/served", Map.of(), String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(get(shop, listed, String.class).getBody()).doesNotContain(room).contains(again);
+
+        // Paid and never marked served: let go after a day.
+        send(shop, HttpMethod.POST, "/api/bills/" + again + "/pay", Map.of("method", "CASH"), String.class);
+        assertThat(get(shop, listed, String.class).getBody()).contains(again);
+        jdbcTemplate.update("UPDATE bills SET closed_at = now() - interval '25 hours' WHERE id = ?", UUID.fromString(again));
+        jdbcTemplate.update("UPDATE tickets SET created_at = now() - interval '26 hours' WHERE bill_id = ?", UUID.fromString(again));
+        assertThat(get(shop, listed, String.class).getBody()).doesNotContain(again);
+        assertThat(get(shop, "/api/tickets?areaId=" + kitchen, String.class).getBody()).doesNotContain("Mango");
+    }
+
+    private String billWithAMango(Shop shop, String branch, String kitchen, UUID mango, String name) {
+        String bill = send(shop, HttpMethod.POST, "/api/bills", Map.of("branchId", branch, "name", name), Map.class).getBody().get("id").toString();
+        ResponseEntity<String> sent = send(shop, HttpMethod.POST, "/api/products/" + mango + "/stock/stock-out", Map.of(
+                "quantity", 1, "reason", "SALE", "saleId", bill, "lineTotal", 500, "branchId", branch, "areaId", kitchen,
+                "billLine", Map.of("lineKey", UUID.randomUUID().toString(), "sendKey", UUID.randomUUID().toString())), String.class);
+        assertThat(sent.getStatusCode().is2xxSuccessful()).as("%s", sent.getBody()).isTrue();
+        return bill;
     }
 
     /** Step 0 of BRANCH_PRICES_PLAN.md: wherever an item goes, its ingredients go too - for the branch, no stock. */

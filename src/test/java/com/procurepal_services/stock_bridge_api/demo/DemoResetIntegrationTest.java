@@ -197,6 +197,8 @@ class DemoResetIntegrationTest {
         assertThat(count("SELECT count(*) FROM cash_days WHERE client_id = ? AND closed_at IS NULL", clientId)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM cash_days WHERE client_id = ? AND counted < expected", clientId)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM cash_money_out WHERE client_id = ?", clientId)).isEqualTo(1);
+        // What it costs to run, in every month the demo covers.
+        assertThat(count("SELECT count(DISTINCT date_trunc('month', paid_on)) FROM expenses WHERE client_id = ?", clientId)).isGreaterThan(3);
         assertThat(count("SELECT count(*) FROM clients WHERE id = ? AND counts_cash", clientId)).isEqualTo(1);
         // A sale cancelled, and one waiting for a manager.
         assertThat(count("SELECT count(*) FROM sales WHERE client_id = ? AND cancel_state = 'CANCELLED'", clientId)).isPositive();
@@ -241,10 +243,12 @@ class DemoResetIntegrationTest {
                 "SELECT provider_message_id FROM purchase_order_emails WHERE expected_delivery_id = ? ORDER BY created_at DESC LIMIT 1",
                 String.class, orderId)).isEqualTo("demo");
 
+        // A fill takes minutes, longer than a SuperAdmin sign-in lasts.
+        String freshToken = superAdminToken();
         // Switched back to an ordinary company and on again: allowed, though it now has data, because
         // that data is the demo's own.
-        assertThat(setDemo(token, clientId, false, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(setDemo(token, clientId, true, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(setDemo(freshToken, clientId, false, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(setDemo(freshToken, clientId, true, slug).getStatusCode()).isEqualTo(HttpStatus.OK);
 
         // As if an older version had filled it, when the head chef couldn't see suppliers.
         UUID chefRole = jdbc.queryForObject("SELECT id FROM roles WHERE client_id = ? AND name = 'Head chef'", UUID.class, clientId);
@@ -253,12 +257,12 @@ class DemoResetIntegrationTest {
                   AND permission_id = (SELECT id FROM permissions WHERE code = 'VIEW_VENDORS')
                 """, chefRole);
         jdbc.update("UPDATE clients SET demo_filled_by = 'an older build' WHERE id = ?", clientId);
-        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isTrue();
+        assertThat(detail(freshToken, clientId).demoFilledByOlderVersion()).isTrue();
 
         // Reset again: same company, same people, a fresh demo - and the demo's own roles have this version's rights.
-        Map<String, Object> again = resetAndWait(token, clientId, slug);
+        Map<String, Object> again = resetAndWait(freshToken, clientId, slug);
         assertThat(again.get("state")).as(String.valueOf(again)).isEqualTo("DONE");
-        assertThat(detail(token, clientId).demoFilledByOlderVersion()).isFalse();
+        assertThat(detail(freshToken, clientId).demoFilledByOlderVersion()).isFalse();
         assertThat(count("""
                 SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
                 WHERE rp.role_id = ? AND p.code = 'VIEW_VENDORS'
@@ -268,6 +272,8 @@ class DemoResetIntegrationTest {
                 .isEqualTo(DemoCatalog.ITEMS.size() + DemoSelling.MENU.size());
         assertThat(count("SELECT count(*) FROM bills WHERE client_id = ? AND status = 'OPEN'", clientId)).isEqualTo(5);
         assertThat(count("SELECT count(*) FROM purchase_order_emails WHERE client_id = ?", clientId)).isZero();
+        // The last fill's expenses went with it: one rent, not two.
+        assertThat(count("SELECT count(*) FROM expenses WHERE client_id = ? AND kind = 'RENT'", clientId)).isEqualTo(1);
         // The owner, the four sample staff (made once, not again) and the three people added here.
         assertThat(count("SELECT count(*) FROM users WHERE client_id = ?", clientId)).isEqualTo(8);
         assertThat(count("SELECT count(*) FROM user_branches WHERE client_id = ?", clientId))

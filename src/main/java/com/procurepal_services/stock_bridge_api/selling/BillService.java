@@ -93,12 +93,13 @@ public class BillService {
 
     // ------------------------------------------------------------------------------------------- reading
 
+    /** @param toServe with the bills already paid that still have something to serve ({@code status} PAID). */
     @Transactional(readOnly = true)
-    public List<BillSummary> open(UUID clientId, UUID userId, UUID branchId) {
+    public List<BillSummary> open(UUID clientId, UUID userId, UUID branchId, boolean toServe) {
         requireBranch(userId, branchId);
         List<ChargeService.SaleCharge> charges = chargeService.current(clientId, branchId, true);
-        List<BillSummary> open = jdbc.query(SUMMARY + " WHERE b.client_id = :clientId AND b.branch_id = :branchId AND b.status = 'OPEN'"
-                + " ORDER BY b.opened_at", new MapSqlParameterSource().addValue("clientId", clientId).addValue("branchId", branchId),
+        List<BillSummary> open = jdbc.query(SUMMARY + " WHERE b.client_id = :clientId AND b.branch_id = :branchId AND (b.status = 'OPEN'"
+                + (toServe ? " OR " + TicketService.PAID_TO_SERVE : "") + ") ORDER BY b.opened_at", new MapSqlParameterSource().addValue("clientId", clientId).addValue("branchId", branchId),
                 BillService::summary);
         Map<UUID, TicketService.TableStatus> marks = ticketService.tableStatus(open.stream().map(BillSummary::id).toList());
         return open.stream().map(summary -> summary.priced(chargesOf(clientId, summary, charges)).marked(marks.get(summary.id())))

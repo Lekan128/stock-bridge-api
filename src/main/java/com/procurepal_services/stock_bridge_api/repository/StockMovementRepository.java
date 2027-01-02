@@ -19,6 +19,12 @@ import org.springframework.data.repository.query.Param;
 public interface StockMovementRepository extends TenantScopedRepository<StockMovement, UUID>, JpaSpecificationExecutor<StockMovement> {
 
     /**
+     * Not put back since: a cancelled meal returns its ingredients (the row that reverses this one), so they were never
+     * used - the same rule as StockUseReportService and Expenses, or the three would disagree.
+     */
+    String NOT_UNDONE = "NOT EXISTS (SELECT 1 FROM stock_movements undo WHERE undo.reverses_movement_id = stock_movements.id)";
+
+    /**
      * What these products cost when they last came in from this supplier, newest first: rows of
      * {productId, price per stock unit, price as typed, when it arrived}. For "last paid" on a
      * purchase order line (plan section 11.4). Only priced deliveries count: a null is not a zero,
@@ -261,8 +267,8 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
                     + "COUNT(*) FILTER (WHERE movement_type = 'ADJUSTMENT') AS adjustment_count, "
                     // SELLING_PRICE_PLAN.md 6.9: every stock-out that is not a sale - used, spoilt, sent
                     // away - at what the stock cost (V45 snapshots cost on every stock-out).
-                    + "COALESCE(SUM(cost_amount) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL), 0) AS other_out_cost, "
-                    + "COUNT(*) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL) AS other_out_count, "
+                    + "COALESCE(SUM(cost_amount) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL AND " + NOT_UNDONE + "), 0) AS other_out_cost, "
+                    + "COUNT(*) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL AND " + NOT_UNDONE + ") AS other_out_count, "
                     // V53: stock moved between branches, never folded into stock in / stock out (section 4.3).
                     + "COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'TRANSFER_IN'), 0) AS moved_in_quantity, "
                     + "COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'TRANSFER_OUT'), 0) AS moved_out_quantity, "
@@ -408,7 +414,7 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
                     + "COALESCE(SUM(CASE WHEN movement_type = 'IN' THEN quantity ELSE 0 END), 0) AS in_quantity, "
                     + "COALESCE(SUM(CASE WHEN movement_type = 'OUT' THEN quantity ELSE 0 END), 0) AS out_quantity, "
                     // What left other than by a sale, at cost: summariseInAreas' other_out_cost.
-                    + "COALESCE(SUM(cost_amount) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL), 0) AS other_out_cost "
+                    + "COALESCE(SUM(cost_amount) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL AND " + NOT_UNDONE + "), 0) AS other_out_cost "
                     + "FROM stock_movements "
                     + "WHERE client_id = :clientId AND occurred_at BETWEEN :from AND :to AND branch_id IN (:branchIds) "
                     + " AND (CAST(:allAreas AS boolean) OR area_id IN (:areaIds) OR (area_id IS NULL AND branch_id IN (:origBranches))) "

@@ -144,7 +144,7 @@ public class TicketService {
         List<Row> all = jdbc.query("""
                 SELECT a.id, a.name,
                        (SELECT COUNT(*) FROM tickets t WHERE t.area_id = a.id AND t.kind <> 'DONT_MAKE'
-                          AND t.created_at > now() - interval '1 day' AND (""" + WAITING + """
+                          AND """ + CURRENT + " AND (" + WAITING + """
                        )) AS waiting,
                        EXISTS (SELECT 1 FROM tickets t WHERE t.area_id = a.id AND t.created_at > now() - interval '30 days') AS used
                 FROM areas a
@@ -152,7 +152,7 @@ public class TicketService {
                 ORDER BY a.sort_order, a.created_at
                 """, new MapSqlParameterSource().addValue("clientId", clientId).addValue("areas", mine),
                 (rs, n) -> new Row(new TicketArea(rs.getObject("id", UUID.class), rs.getString("name"), rs.getLong("waiting")),
-                        rs.getBoolean("used")));
+                        rs.getBoolean("used") || rs.getLong("waiting") > 0));
         // The areas tickets go to - the Kitchen and the Bar, not the front desk - once any have; before the first, all.
         List<TicketArea> used = all.stream().filter(Row::used).map(Row::area).toList();
         return used.isEmpty() ? all.stream().map(Row::area).toList() : used;
@@ -171,11 +171,29 @@ public class TicketService {
                       AND (bl.taken_off = 'NOT_MADE' OR (bl.taken_off IS NULL
                            AND EXISTS (SELECT 1 FROM stock_movements r WHERE r.reverses_movement_id = l.movement_id))))""";
 
+    /**
+     * Still someone's to deal with: sent in the last day, or not ready yet with its bill open, or paid in the last day,
+     * however old it is (owner, 2027-01-02: a tab open since December said "not ready yet" and the Kitchen saw nothing).
+     */
+    private static final String CURRENT = """
+            (t.created_at > now() - interval '1 day'
+             OR (t.ready_at IS NULL AND EXISTS (SELECT 1 FROM bills ob WHERE ob.id = t.bill_id
+                 AND (ob.status = 'OPEN' OR (ob.status = 'PAID' AND ob.closed_at > now() - interval '1 day')))))""";
+
+    /**
+     * A bill {@code b} paid with something not served yet (owner, 2027-01-02: a customer who pays first still has food
+     * coming). Let go a day after it was paid, for a place that never taps Served.
+     */
+    static final String PAID_TO_SERVE = """
+            (b.status = 'PAID' AND b.closed_at > now() - interval '1 day'
+             AND EXISTS (SELECT 1 FROM tickets t WHERE t.bill_id = b.id AND t.served_at IS NULL AND t.kind <> 'DONT_MAKE'
+                         AND """ + " " + LIVE + "))";
+
     /** Waiting: something on it still to make, or a change to see. */
     private static final String WAITING = "(t.ready_at IS NULL AND " + LIVE + ") OR " + CHANGED;
 
     /**
-     * An area's tickets: those waiting, oldest first (a ticket not ready in a day is let go), then the last few ready,
+     * An area's tickets: those waiting, oldest first ({@link #CURRENT}), then the last few ready,
      * newest first.
      */
     @Transactional(readOnly = true)
@@ -195,8 +213,7 @@ public class TicketService {
                 LEFT JOIN users u ON u.id = t.created_by
                 LEFT JOIN users s ON s.id = t.served_by
                 WHERE t.client_id = :clientId AND t.area_id = :areaId AND t.kind <> 'DONT_MAKE'
-                  AND t.created_at > now() - interval '1 day'
-                """;
+                  AND """ + CURRENT;
         org.springframework.jdbc.core.RowCallbackHandler add = rs -> {
             String table = rs.getString("table_name");
             UUID id = rs.getObject("id", UUID.class);

@@ -79,6 +79,24 @@ class DemoSelling {
             new Dish("extra-chicken", "Extra chicken", "Sides", "2000", "900", "Kitchen", List.of(), Kind.SIDE),
             new Dish("chapman", "Chapman", "Drinks we make", "2500", "700", "Bar", List.of(), Kind.DRINK));
 
+    /** What a branch sends out as takeaway on an ordinary day at the main branch; {@code evenDays} or the days between. */
+    record Takeaway(String dish, int plates, boolean evenDays) {}
+
+    /** About what the kitchens' dry goods make (rice is 0.2 kg a plate, 18 kg a day), leaving some for the tables. */
+    static final List<Takeaway> TAKEAWAY = List.of(
+            new Takeaway("jollof", 38, true), new Takeaway("egusi", 12, true),
+            new Takeaway("fried-rice", 30, false), new Takeaway("small-chops", 22, false));
+
+    static Dish dish(String key) {
+        return MENU.stream().filter(dish -> dish.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    /** What a demo company costs to run. Salaries and rent are the whole company's; each branch has its own of the rest. */
+    record Costs(String rentForTheYear, String salaries, String internet, String diesel, String transport, String repair, String repairNote) {}
+
+    static final Costs RESTAURANT_COSTS = new Costs("4800000", "1850000", "25000", "95000", "24000", "85000", "Freezer repair");
+    static final Costs SHOP_COSTS = new Costs("3000000", "680000", "20000", "45000", "15000", "40000", "Shelf and freezer repair");
+
     /** Drinks kept at the bar, sold on a table's bill alongside the Chapman. */
     private static final List<String> BAR_DRINKS = List.of("lager", "cola", "water", "malt", "stout");
 
@@ -440,26 +458,47 @@ class DemoSelling {
     }
 
     /**
-     * What it costs to run (V126): a year's rent, last month's salaries and internet waiting to be added again, and a
-     * few of this month's, so Expenses opens with a profit worth reading.
+     * What it costs to run (V126), over the months the demo covers: a year's rent; salaries and internet each month,
+     * with this month's waiting to be added again; diesel, transport and a repair now and then at each branch. So every
+     * month and either branch opens with a profit worth reading, and Spent each month has months to compare.
      */
-    void expenses(UUID clientId, UUID mainBranchId, LocalDate today, UUID ownerId) {
-        LocalDate lastMonth = today.withDayOfMonth(1).minusDays(2);
-        expense(clientId, null, "RENT", "2400000", today.minusMonths(4), "YEAR", "Shop rent", ownerId);
-        expense(clientId, null, "SALARIES", "620000", lastMonth, "MONTHLY", "Staff salaries", ownerId);
-        expense(clientId, mainBranchId, "INTERNET", "25000", lastMonth, "MONTHLY", "Internet", ownerId);
-        expense(clientId, mainBranchId, "POWER", "45000", today.minusDays(6), "ONCE", "Diesel", ownerId);
-        expense(clientId, mainBranchId, "REPAIRS", "18000", today.minusDays(3), "ONCE", "Freezer repair", ownerId);
-        expense(clientId, mainBranchId, "TRANSPORT", "7500", today.minusDays(1), "ONCE", "Market run", ownerId);
+    void expenses(UUID clientId, UUID mainBranchId, UUID secondBranchId, LocalDate today, UUID ownerId, Costs costs) {
+        expense(clientId, null, "RENT", costs.rentForTheYear(), today.minusMonths(4), "YEAR", "Shop rent", null, ownerId);
+        UUID salaries = null;
+        UUID internet = null;
+        for (int back = 3; back >= 1; back--) {
+            LocalDate paid = today.withDayOfMonth(1).minusMonths(back - 1).minusDays(2);
+            salaries = expense(clientId, null, "SALARIES", costs.salaries(), paid, "MONTHLY", "Staff salaries", salaries, ownerId);
+            internet = expense(clientId, mainBranchId, "INTERNET", costs.internet(), paid, "MONTHLY", "Internet", internet, ownerId);
+        }
+        for (int days = 6; days <= DemoSeeder.DAYS; days += 14) {
+            expense(clientId, mainBranchId, "POWER", costs.diesel(), today.minusDays(days), "ONCE", "Diesel", null, ownerId);
+            expense(clientId, mainBranchId, "TRANSPORT", costs.transport(), today.minusDays(days - 5), "ONCE", "Market run", null, ownerId);
+            expense(clientId, secondBranchId, "POWER", share(costs.diesel()), today.minusDays(days - 2), "ONCE", "Diesel", null, ownerId);
+            expense(clientId, secondBranchId, "TRANSPORT", share(costs.transport()), today.minusDays(days + 1), "ONCE", "Deliveries", null, ownerId);
+        }
+        for (int days = 3; days <= DemoSeeder.DAYS; days += 37) {
+            expense(clientId, mainBranchId, "REPAIRS", costs.repair(), today.minusDays(days), "ONCE", costs.repairNote(), null, ownerId);
+        }
     }
 
-    private void expense(UUID clientId, UUID branchId, String kind, String amount, LocalDate paidOn, String covers, String note, UUID by) {
+    /** The second branch is smaller: about 60% of the main one's, to the nearest thousand. */
+    private static String share(String amount) {
+        return new BigDecimal(amount).multiply(new BigDecimal("0.0006")).setScale(0, RoundingMode.HALF_UP).multiply(new BigDecimal("1000")).toPlainString();
+    }
+
+    /** @param series the first of a monthly expense, null for the first itself. @return the series it is in. */
+    private UUID expense(UUID clientId, UUID branchId, String kind, String amount, LocalDate paidOn, String covers, String note,
+            UUID series, UUID by) {
+        UUID id = UUID.randomUUID();
+        UUID first = series == null ? id : series;
         jdbc.update("""
                 INSERT INTO expenses (id, client_id, branch_id, kind, amount, paid_on, covers, series_id, note, created_by)
-                VALUES (:id, :clientId, :branchId, :kind, :amount, :paidOn, :covers, :id, :note, :by)
-                """, new MapSqlParameterSource("id", UUID.randomUUID()).addValue("clientId", clientId).addValue("branchId", branchId)
+                VALUES (:id, :clientId, :branchId, :kind, :amount, :paidOn, :covers, :series, :note, :by)
+                """, new MapSqlParameterSource("id", id).addValue("clientId", clientId).addValue("branchId", branchId)
                 .addValue("kind", kind).addValue("amount", new BigDecimal(amount)).addValue("paidOn", paidOn)
-                .addValue("covers", covers).addValue("note", note).addValue("by", by));
+                .addValue("covers", covers).addValue("series", first).addValue("note", note).addValue("by", by));
+        return first;
     }
 
     /**

@@ -60,7 +60,8 @@ public class DemoResetService {
             "area_move_returns", "area_moves", "stock_requests", "delivery_send_backs", "purchase_order_emails",
             "price_requests", "tickets", "bill_payments", "bill_lines", "bills", "branch_tables", "sale_charges",
             "branch_charges", "expenses", "cash_money_out", "cash_days", "counter_lines", "sales", "payment_accounts", "stock_movements", "stock_transfers", "expected_deliveries", "area_stock",
-            "product_branches", "branch_stock", "product_price_changes", "branch_product_checks", "price_list_prices", "price_lists", "product_ingredients", "product_made_in", "products", "product_vendors", "import_sessions",
+            "product_branches", "branch_stock", "product_price_changes", "branch_product_checks", "price_list_prices", "price_lists", "product_ingredients", "product_made_in", "shared_link_items", "shared_links", "link_names", "catalogue_links",
+            "products", "product_groups", "product_vendors", "import_sessions",
             "product_list_files", "company_vendors", "company_categories", "product_sku_settings", "delivery_addresses");
 
     public enum State { RUNNING, DONE, FAILED }
@@ -340,7 +341,13 @@ public class DemoResetService {
                 // Recipes (V95): an ingredient points at another product.
                 "DELETE FROM product_ingredients WHERE client_id = :clientId",
                 "DELETE FROM product_made_in WHERE client_id = :clientId",
+                // Links a prospect shared and groups they made (V119-V121).
+                "DELETE FROM shared_link_items WHERE client_id = :clientId",
+                "DELETE FROM shared_links WHERE client_id = :clientId",
+                "DELETE FROM link_names WHERE client_id = :clientId",
+                "DELETE FROM catalogue_links WHERE client_id = :clientId",
                 "DELETE FROM products WHERE client_id = :clientId",
+                "DELETE FROM product_groups WHERE client_id = :clientId",
                 "DELETE FROM product_vendors WHERE client_id = :clientId",
                 "DELETE FROM import_sessions WHERE client_id = :clientId",
                 "DELETE FROM product_list_files WHERE client_id = :clientId",
