@@ -28,7 +28,7 @@ public class SalesReportController {
     private final com.procurepal_services.stock_bridge_api.branch.AreaAccessService areaAccessService;
 
     /**
-     * @param groupBy {@code sale} (default - today's sales as a list), {@code product}, {@code day},
+     * @param groupBy {@code sale} (default - today's sales as a list), {@code product}, {@code hour}, {@code day},
      *     {@code user}, {@code category} or {@code branch}.
      * @param branchId one branch; absent is every branch the person sees.
      * @param from start of the range; with {@code to}, both absent means today in Lagos.

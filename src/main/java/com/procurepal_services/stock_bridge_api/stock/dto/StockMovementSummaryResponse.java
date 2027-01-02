@@ -30,9 +30,9 @@ import java.math.BigDecimal;
  * correction is not a purchase and not a sale, and folding it into either would misstate both.
  */
 public record StockMovementSummaryResponse(
-        /** Money spent on priced IN movements in range. Never null - zero when nothing qualifies. */
+        /** Money spent on priced IN movements in range: zero when nothing qualifies, null only from withoutMoney. */
         BigDecimal inValue,
-        /** Money recorded against priced OUT movements in range. Never null. */
+        /** Money recorded against priced OUT movements in range; null only from withoutMoney. */
         BigDecimal outValue,
         /** Units received, in each product's own stock unit, priced or not. */
         BigDecimal inQuantity,
@@ -74,4 +74,11 @@ public record StockMovementSummaryResponse(
         /** The same, in units: net units written off. */
         BigDecimal writtenOffQuantity,
         long writtenOffUnpricedCount) {
+
+    /** For someone who may not see figures (no VIEW_ANALYTICS): the units and counts, every amount absent. */
+    public StockMovementSummaryResponse withoutMoney() {
+        return new StockMovementSummaryResponse(null, null, inQuantity, outQuantity, inMovementCount, outMovementCount,
+                unpricedInCount, unpricedOutCount, adjustmentCount, null, null, null, otherOutCount, movedInQuantity,
+                movedOutQuantity, movedInCount, movedOutCount, null, writtenOffQuantity, writtenOffUnpricedCount);
+    }
 }

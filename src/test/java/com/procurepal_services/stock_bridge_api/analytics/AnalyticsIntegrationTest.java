@@ -102,6 +102,24 @@ class AnalyticsIntegrationTest {
         assertThat(today.outQuantity()).isEqualByComparingTo("2");
     }
 
+    /** Something used has no price on it: the charts value it at what it cost (owner's redesign, 2027-01-01). */
+    @Test
+    void stockUsedWithNoPriceIsValuedAtCostInTheCharts() {
+        TenantLoginResponse admin = signup("Used At Cost Co");
+        ProductResponse product = createProduct(admin, "UAC-1", 0);
+        stockIn(admin, product.id(), 6, new BigDecimal("1.50"));
+        stockOut(admin, product.id(), 2, null);
+
+        MovementsOverTimePoint today = restTemplate.exchange(
+                "/api/analytics/movements-over-time?granularity=day&" + wideRange(),
+                HttpMethod.GET,
+                new HttpEntity<>(authHeaders(admin)),
+                new ParameterizedTypeReference<List<MovementsOverTimePoint>>() {}).getBody().get(0);
+        assertThat(today.outValue()).isEqualByComparingTo("0");
+        assertThat(today.otherOutCost()).isEqualByComparingTo("3.00");
+        assertThat(topProducts(admin, "value", "out", 10).get(0).value()).isEqualByComparingTo("3.00");
+    }
+
     @Test
     void movementsOverTimeRejectsInvalidGranularity() {
         TenantLoginResponse admin = signup("Bad Granularity Co");

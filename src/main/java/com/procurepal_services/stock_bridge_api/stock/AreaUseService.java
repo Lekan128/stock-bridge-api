@@ -30,12 +30,25 @@ public class AreaUseService {
     public record Ingredient(
             UUID productId, String name, String stockUnit, BigDecimal cameIn, BigDecimal platesTook,
             BigDecimal platesTookCost, boolean counted, BigDecimal usedOnTop, BigDecimal usedOnTopCost, BigDecimal left,
-            List<SoldItem> soldItems, int moreSoldItems) {}
+            List<SoldItem> soldItems, int moreSoldItems) {
+
+        Ingredient withoutMoney() {
+            return new Ingredient(productId, name, stockUnit, cameIn, platesTook, null, counted, usedOnTop, null, left,
+                    soldItems, moreSoldItems);
+        }
+    }
 
     /** {@code counted}: a count of any of them in the period; totals are null while any part has no cost. */
     public record AreaUse(
             UUID areaId, String areaName, List<Ingredient> ingredients, BigDecimal platesTookCost, boolean counted,
-            BigDecimal usedOnTopCost, OffsetDateTime lastCountedAt) {}
+            BigDecimal usedOnTopCost, OffsetDateTime lastCountedAt) {
+
+        /** For someone who may not see figures (no VIEW_ANALYTICS): the quantities alone. */
+        public AreaUse withoutMoney() {
+            return new AreaUse(areaId, areaName, ingredients.stream().map(Ingredient::withoutMoney).toList(), null, counted,
+                    null, lastCountedAt);
+        }
+    }
 
     @Transactional(readOnly = true)
     public AreaUse of(UUID clientId, UUID branchId, UUID areaId, OffsetDateTime from, OffsetDateTime to) {

@@ -12,10 +12,11 @@ import java.util.UUID;
  * @param total what these days' expenses come to.
  * @param due monthly expenses not yet added this month, to add with one tap.
  * @param wholeCompanyLeftOut at one branch, what the whole company's own expenses came to: not counted here.
+ * @param months what each of the last six months came to, oldest first, ending with the month the days end in.
  * @param truncated more expenses than are listed; the totals cover them all.
  */
 public record ExpenseReport(Profit profit, BigDecimal total, List<KindTotal> byKind, List<Item> items, List<Item> due,
-        BigDecimal wholeCompanyLeftOut, boolean truncated) {
+        BigDecimal wholeCompanyLeftOut, List<MonthTotal> months, boolean truncated) {
 
     /**
      * {@code profit = sales - cost - stockUsed - expenses}, over sales with both a price and a cost.
@@ -29,6 +30,10 @@ public record ExpenseReport(Profit profit, BigDecimal total, List<KindTotal> byK
      */
     public record Profit(BigDecimal sales, BigDecimal cost, BigDecimal stockUsed, BigDecimal expenses, BigDecimal profit,
             BigDecimal margin, long unpricedSales, long noCostSales, long stockUsedNoCost, boolean roughCost) {
+    }
+
+    /** @param month "2026-12"; a month not over yet counts up to today. */
+    public record MonthTotal(String month, BigDecimal amount) {
     }
 
     public record KindTotal(ExpenseKind kind, String label, BigDecimal amount) {

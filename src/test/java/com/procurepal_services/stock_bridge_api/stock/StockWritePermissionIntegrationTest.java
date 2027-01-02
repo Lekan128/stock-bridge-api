@@ -107,6 +107,48 @@ class StockWritePermissionIntegrationTest {
         assertThat(quantityOnHand(owner, product.id())).isEqualTo(3);
     }
 
+    /** Owner, 2027-01-01: amounts on Stock movements are for people who may see figures; a storekeeper gets quantities. */
+    @Test
+    void stockMovementsLeaveTheMoneyOutWithoutThePermissionToSeeFigures() throws Exception {
+        TenantLoginResponse owner = signup("Quantities Only");
+        ProductResponse product = createProduct(owner, "QTY-1");
+        HttpHeaders json = authHeaders(owner);
+        for (var write : java.util.Map.of("stock-in", "{\"quantity\":6,\"unitPrice\":1234}",
+                "stock-out", "{\"quantity\":2,\"unitPrice\":4321}").entrySet().stream()
+                .sorted(java.util.Map.Entry.comparingByKey()).toList()) {
+            json.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            assertThat(restTemplate.exchange("/api/products/" + product.id() + "/stock/" + write.getKey(), HttpMethod.POST,
+                    new HttpEntity<>(write.getValue(), json), String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        TenantLoginResponse keeper = userWithRole(owner, createRole(owner, Set.of("VIEW_PRODUCTS", "MANAGE_INVENTORY")).id());
+
+        String rows = read(keeper, "/api/stock/movements");
+        assertThat(rows).contains("QTY-1", "\"quantity\"")
+                .doesNotContain("1234", "4321", "unitPriceAtTime", "lineValue", "costAmount", "saleAmount", "enteredUnitPrice");
+        assertThat(read(keeper, "/api/stock/movements/summary")).contains("\"inQuantity\":6", "\"outQuantity\":2")
+                .doesNotContain("inValue", "outValue", "salesAmount", "otherOutCost", "writtenOffCost");
+        assertThat(exportHeaders(keeper)).contains("Product", "Quantity", "Recorded by").noneMatch(h -> h.startsWith("Unit price") || h.startsWith("Value"));
+
+        assertThat(read(owner, "/api/stock/movements")).contains("unitPriceAtTime", "lineValue");
+        assertThat(read(owner, "/api/stock/movements/summary")).contains("inValue", "outValue");
+        assertThat(exportHeaders(owner)).anyMatch(h -> h.startsWith("Unit price")).anyMatch(h -> h.startsWith("Value"));
+    }
+
+    private String read(TenantLoginResponse as, String path) {
+        ResponseEntity<String> response = restTemplate.exchange(path, HttpMethod.GET, new HttpEntity<>(authHeaders(as)), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private java.util.List<String> exportHeaders(TenantLoginResponse as) throws Exception {
+        byte[] sheet = restTemplate.exchange("/api/stock/movements/export", HttpMethod.GET, new HttpEntity<>(authHeaders(as)), byte[].class).getBody();
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(sheet))) {
+            java.util.List<String> headers = new java.util.ArrayList<>();
+            book.getSheetAt(0).getRow(0).forEach(cell -> headers.add(cell.getStringCellValue()));
+            return headers;
+        }
+    }
+
     private ResponseEntity<String> stockIn(TenantLoginResponse as, UUID productId, int quantity, String key) {
         HttpHeaders headers = authHeaders(as);
         if (key != null) {

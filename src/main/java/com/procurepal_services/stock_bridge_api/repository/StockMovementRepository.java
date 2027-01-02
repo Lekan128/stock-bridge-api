@@ -396,7 +396,8 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
      * repeating the date_trunc(...) expression - Postgres allows this, and it
      * sidesteps GROUP BY needing an expression syntactically identical to the
      * one in SELECT (to_char(date_trunc(...)) doesn't match a bare date_trunc(...)).
-     * Each row: [period(text), inValue(numeric), outValue(numeric), inQuantity(bigint), outQuantity(bigint)].
+     * Each row: [period(text), inValue(numeric), outValue(numeric), inQuantity(bigint), outQuantity(bigint),
+     * otherOutCost(numeric)].
      */
     @Query(
             value = "SELECT to_char(date_trunc(:granularity, occurred_at), 'YYYY-MM-DD') AS period, "
@@ -405,7 +406,9 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
                     + "COALESCE(SUM(CASE WHEN movement_type = 'OUT' AND unit_price_at_time IS NOT NULL "
                     + "THEN quantity * unit_price_at_time ELSE 0 END), 0) AS out_value, "
                     + "COALESCE(SUM(CASE WHEN movement_type = 'IN' THEN quantity ELSE 0 END), 0) AS in_quantity, "
-                    + "COALESCE(SUM(CASE WHEN movement_type = 'OUT' THEN quantity ELSE 0 END), 0) AS out_quantity "
+                    + "COALESCE(SUM(CASE WHEN movement_type = 'OUT' THEN quantity ELSE 0 END), 0) AS out_quantity, "
+                    // What left other than by a sale, at cost: summariseInAreas' other_out_cost.
+                    + "COALESCE(SUM(cost_amount) FILTER (WHERE movement_type = 'OUT' AND sale_id IS NULL), 0) AS other_out_cost "
                     + "FROM stock_movements "
                     + "WHERE client_id = :clientId AND occurred_at BETWEEN :from AND :to AND branch_id IN (:branchIds) "
                     + " AND (CAST(:allAreas AS boolean) OR area_id IN (:areaIds) OR (area_id IS NULL AND branch_id IN (:origBranches))) "
@@ -431,10 +434,13 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
         return movementsOverTimeInAreas(clientId, granularity, from, to, branchIds, AreaScope.everywhere(areas), AreaScope.areaIds(areas), AreaScope.originalBranchIds(areas));
     }
 
-    /** Each row: [productId(uuid), name(text), sku(text), totalValue(numeric), totalQuantity(bigint)]. */
+    /**
+     * Each row: [productId(uuid), name(text), sku(text), totalValue(numeric), totalQuantity(bigint)]. Something used or
+     * written off has no price on it, so it is valued at what it cost.
+     */
     @Query(
             value = "SELECT p.id, p.name, p.sku, "
-                    + "COALESCE(SUM(CASE WHEN m.unit_price_at_time IS NOT NULL THEN m.quantity * m.unit_price_at_time ELSE 0 END), 0) AS total_value, "
+                    + "COALESCE(SUM(COALESCE(m.quantity * m.unit_price_at_time, CASE WHEN m.movement_type = 'OUT' AND m.sale_id IS NULL THEN m.cost_amount END)), 0) AS total_value, "
                     + "COALESCE(SUM(m.quantity), 0) AS total_quantity "
                     + "FROM stock_movements m JOIN products p ON p.id = m.product_id "
                     + "WHERE m.client_id = :clientId AND m.movement_type = :movementType AND m.occurred_at BETWEEN :from AND :to "
@@ -466,7 +472,7 @@ public interface StockMovementRepository extends TenantScopedRepository<StockMov
 
     @Query(
             value = "SELECT p.id, p.name, p.sku, "
-                    + "COALESCE(SUM(CASE WHEN m.unit_price_at_time IS NOT NULL THEN m.quantity * m.unit_price_at_time ELSE 0 END), 0) AS total_value, "
+                    + "COALESCE(SUM(COALESCE(m.quantity * m.unit_price_at_time, CASE WHEN m.movement_type = 'OUT' AND m.sale_id IS NULL THEN m.cost_amount END)), 0) AS total_value, "
                     + "COALESCE(SUM(m.quantity), 0) AS total_quantity "
                     + "FROM stock_movements m JOIN products p ON p.id = m.product_id "
                     + "WHERE m.client_id = :clientId AND m.movement_type = :movementType AND m.occurred_at BETWEEN :from AND :to "

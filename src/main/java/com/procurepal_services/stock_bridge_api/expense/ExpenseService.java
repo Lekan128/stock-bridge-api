@@ -14,12 +14,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -43,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExpenseService {
 
     static final int MAX_ITEMS = 500;
+    private static final int MONTHS_SHOWN = 6;
 
     private static final String ADDED = """
             SELECT e.*, b.name AS branch_name, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.username) AS added_by
@@ -116,7 +119,52 @@ public class ExpenseService {
                 all.size() > MAX_ITEMS ? List.copyOf(all.subList(0, MAX_ITEMS)) : all,
                 due(params, whole || !seesProfit),
                 leftOut.signum() > 0 ? leftOut : null,
+                months(days.lastDay(), params, whole || !seesProfit, seesProfit),
                 all.size() > MAX_ITEMS);
+    }
+
+    /** The last six months' totals, by the same rules as the days asked for, so this month's bar is this month's total. */
+    private List<ExpenseReport.MonthTotal> months(LocalDate lastDay, MapSqlParameterSource params, boolean wholeCompany, boolean seesProfit) {
+        YearMonth last = YearMonth.from(lastDay);
+        YearMonth first = last.minusMonths(MONTHS_SHOWN - 1L);
+        LocalDate soFar = today().isBefore(lastDay) ? lastDay.plusDays(1) : today().plusDays(1);
+        params.addValue("monthsFrom", first.atDay(1)).addValue("monthsUntil", last.plusMonths(1).atDay(1))
+                .addValue("monthsFromTime", first.atDay(1).atStartOfDay(PayoutCadence.ZONE).toOffsetDateTime())
+                .addValue("monthsUntilTime", last.plusMonths(1).atDay(1).atStartOfDay(PayoutCadence.ZONE).toOffsetDateTime())
+                .addValue("wholeCompany", wholeCompany);
+        Map<YearMonth, BigDecimal> totals = new TreeMap<>();
+        for (YearMonth month = first; !month.isAfter(last); month = month.plusMonths(1)) {
+            totals.put(month, BigDecimal.ZERO);
+        }
+        jdbc.query("""
+                SELECT e.amount, e.paid_on, e.covers FROM expenses e
+                WHERE e.client_id = :clientId AND e.removed_at IS NULL
+                  AND (CAST(:onlyBy AS uuid) IS NULL OR e.created_by = :onlyBy)
+                  AND (e.branch_id IN (:branchIds) OR (e.branch_id IS NULL AND :wholeCompany))
+                  AND e.paid_on < :monthsUntil
+                  AND (e.paid_on >= :monthsFrom
+                       OR (e.covers = 'YEAR' AND date_trunc('month', e.paid_on) + INTERVAL '12 months' > CAST(:monthsFrom AS date)))
+                """, params, rs -> {
+            BigDecimal amount = rs.getBigDecimal("amount");
+            LocalDate paidOn = rs.getObject("paid_on", LocalDate.class);
+            ExpenseCovers covers = ExpenseCovers.valueOf(rs.getString("covers"));
+            totals.replaceAll((month, total) -> {
+                LocalDate end = month.plusMonths(1).atDay(1);
+                return total.add(covers.counted(amount, paidOn, month.atDay(1), soFar.isBefore(end) ? soFar : end));
+            });
+        });
+        if (seesProfit) {
+            jdbc.query("""
+                    SELECT to_char(m.created_at AT TIME ZONE 'Africa/Lagos', 'YYYY-MM') AS month, SUM(m.amount) AS amount
+                    FROM cash_money_out m JOIN cash_days d ON d.id = m.cash_day_id
+                    WHERE m.client_id = :clientId AND m.kind = 'COST' AND d.branch_id IN (:branchIds)
+                      AND m.created_at >= :monthsFromTime AND m.created_at < :monthsUntilTime
+                    GROUP BY 1
+                    """, params, rs -> {
+                totals.merge(YearMonth.parse(rs.getString("month")), rs.getBigDecimal("amount"), BigDecimal::add);
+            });
+        }
+        return totals.entrySet().stream().map(e -> new ExpenseReport.MonthTotal(e.getKey().toString(), e.getValue())).toList();
     }
 
     private ExpenseReport.Profit profit(

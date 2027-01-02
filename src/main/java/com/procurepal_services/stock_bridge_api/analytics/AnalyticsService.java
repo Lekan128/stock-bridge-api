@@ -249,7 +249,8 @@ public class AnalyticsService {
                 (BigDecimal) row[1],
                 (BigDecimal) row[2],
                 com.procurepal_services.stock_bridge_api.product.unit.Quantities.of(row[3]),
-                com.procurepal_services.stock_bridge_api.product.unit.Quantities.of(row[4]));
+                com.procurepal_services.stock_bridge_api.product.unit.Quantities.of(row[4]),
+                (BigDecimal) row[5]);
     }
 
     private TopProductEntry toTopProductEntry(Object[] row) {

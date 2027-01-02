@@ -190,6 +190,14 @@ public class StockController {
         return stockManagementService.history(productId, pageable, branchScope(branchId, principal));
     }
 
+    /**
+     * Amounts on the stock in/out report - the rows, its totals, the download, an area's use - are for people who may
+     * see the company's figures (owner, 2027-01-01). Everyone else with the ledger gets quantities.
+     */
+    private static boolean seesMoney(AuthenticatedUserPrincipal principal) {
+        return principal.getAuthorities().stream().anyMatch(authority -> "VIEW_ANALYTICS".equals(authority.getAuthority()));
+    }
+
     private List<UUID> branchScope(UUID requested, AuthenticatedUserPrincipal principal) {
         return branchAccessService.reportScope(principal.getUserId(), requested);
     }
@@ -241,7 +249,8 @@ public class StockController {
      * as an explicit sort for anyone auditing data entry instead.
      *
      * <p>Gated by {@code MANAGE_INVENTORY} rather than {@code VIEW_ANALYTICS}: this is the raw
-     * ledger, row by row with prices and suppliers on it, not an aggregate. It is exactly the
+     * ledger, row by row with suppliers on it, not an aggregate; its amounts are
+     * left out for anyone without VIEW_ANALYTICS ({@link #seesMoney}). It is exactly the
      * data {@link #history} already exposes one product at a time, so it takes the same
      * authority - a wider audience for the same rows would be a new disclosure wearing a report's
      * clothes.
@@ -266,9 +275,10 @@ public class StockController {
             @PageableDefault(size = 20, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         List<UUID> branches = branchScope(branchId, principal);
-        return stockManagementService.allMovements(
+        Page<StockMovementResponse> rows = stockManagementService.allMovements(
                 from, to, movementType, productId, companyVendorId, outReason, noReason, adjustments,
                 branches, areaAccessService.scope(principal.getUserId(), branches, areaIds), true, pageable);
+        return seesMoney(principal) ? rows : rows.map(StockMovementResponse::withoutMoney);
     }
 
     /** The same rows as a spreadsheet, newest first, with a Branch column at a multi-branch company (Phase 3). */
@@ -291,7 +301,7 @@ public class StockController {
                         Sort.by(Sort.Direction.DESC, "occurredAt")));
         byte[] bytes = movementsExportService.export(principal.getClientId(), page.getContent(),
                 page.getTotalElements() > page.getNumberOfElements(),
-                branchStockService.isMultiBranch(principal.getClientId()));
+                branchStockService.isMultiBranch(principal.getClientId()), seesMoney(principal));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
@@ -322,7 +332,8 @@ public class StockController {
             throw new org.springframework.security.access.AccessDeniedException("You can't see that branch.");
         }
         areaAccessService.scope(principal.getUserId(), branches, List.of(areaId));
-        return areaUseService.of(principal.getClientId(), branchId, areaId, from, to);
+        AreaUseService.AreaUse use = areaUseService.of(principal.getClientId(), branchId, areaId, from, to);
+        return seesMoney(principal) ? use : use.withoutMoney();
     }
 
     @GetMapping("/api/stock/movements/summary")
@@ -340,9 +351,10 @@ public class StockController {
             @RequestParam(required = false) List<UUID> areaIds,
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         List<UUID> branches = branchScope(branchId, principal);
-        return stockManagementService.movementSummary(
+        StockMovementSummaryResponse summary = stockManagementService.movementSummary(
                 from, to, movementType, productId, companyVendorId, outReason, noReason, adjustments,
                 branches, areaAccessService.scope(principal.getUserId(), branches, areaIds));
+        return seesMoney(principal) ? summary : summary.withoutMoney();
     }
 
     /**
